@@ -1,0 +1,14 @@
+# Roadmap
+
+Hotfire is built in daily parts. Each day lands working, tested code on `main`.
+
+## Hotfire — from 2026-12-08
+
+- [x] **Day 1 — Core model and simulator.** Wire protocol (COBS framing, CRC-16/CCITT, little-endian frames), ignition-interlock reference state machine, KNSB/BATES internal-ballistics model, hardware-free simulated stand that emits byte-exact frames, NFPA 1125 burn analysis (impulse, burn time, class, designation, Isp), `hotfire` CLI (`motor`, `sim`, `decode`, `analyze`), pytest suite and CI.
+- [x] **Day 2a — Firmware core.** Hardware-independent C++ protocol and interlock (`firmware/lib/hotfire_core`), no heap, `millis()`-wrap safe, with native ASan/UBSan tests that replay the Python golden vectors (`tests/golden/`) so the two implementations cannot drift.
+- [ ] **Day 2b — ESP32 firmware.** PlatformIO project: HX711 driver (80 SPS, not-ready timeout fault), MAX31855 SPI driver with fault bits, relay and continuity sense behind a hardware arm key, 1 kHz control loop, periodic HELLO, SAMPLE/EVENT transmit, command receive, tare and calibration stored in NVS; `pio run` build in CI.
+- [ ] **Day 3 — Live ingest.** `hotfire record`: serial ingest with port auto-detect, reconnect and a session folder (raw `.bin`, CSV, JSON metadata); two-point load-cell calibration wizard; `hotfire serve` WebSocket bridge that streams the real board or the simulator.
+- [ ] **Day 4 — Live dashboard.** Instrument-panel web app on GitHub Pages: live thrust trace, case temperature, interlock panel with key / continuity / heartbeat lamps, guarded ARM and FIRE flow, an in-browser port of the simulated stand so the demo works with no hardware, Web Serial connection to a real board.
+- [ ] **Day 5 — Post-fire report.** Load a capture, thrust curve with burn window, class and Isp, measured-vs-predicted overlay from the ballistics model, RASP `.eng` export for OpenRocket / RockSim, print-ready report sheet.
+- [ ] **Day 6 — Hardware guide.** Wiring diagram drawn for the project, bill of materials, load-cell mounting and calibration guide, range-safety checklist; dashboard phone layout and accessibility pass.
+- [ ] **Day 7 — Polish.** README screenshots, usage guide, validation write-up against published thrust curves, release.

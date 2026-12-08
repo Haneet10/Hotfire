@@ -1,0 +1,12 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+build/
+firmware/build/
+.pio/
+*.bin
+!tests/**/*.bin
+hotfire-sim.csv

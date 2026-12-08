@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Lint
+        run: |
+          ruff check .
+          ruff format --check .
+      - name: Type-check
+        run: mypy
+      - name: Test
+        run: pytest
+      - name: CLI smoke test
+        run: |
+          hotfire motor
+          hotfire sim -o run.bin --csv run.csv
+          hotfire decode run.bin -o decoded.csv
+          hotfire analyze decoded.csv --prop-mass 153
+          test "$(grep -c -v '^#' decoded.csv)" -gt 1000
+
+  firmware-core:
+    name: Firmware core (native)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: GCC, ASan + UBSan, against the golden vectors
+        run: make -C firmware test
+      - name: Clang, warnings as errors
+        run: make -C firmware clean test CXX=clang++ SAN=
