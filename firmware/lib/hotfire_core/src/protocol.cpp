@@ -122,6 +122,15 @@ size_t write_payload(const Command& f, uint8_t* out) {
   return static_cast<size_t>(p - out);
 }
 
+size_t write_payload(const Calibrate& f, uint8_t* out) {
+  uint8_t* p = header(out, FrameType::Calibrate, f.seq, f.t_us);
+  uint32_t bits;
+  memcpy(&bits, &f.counts_per_newton, sizeof bits);
+  put_u32(p, bits);
+  put_u32(p, static_cast<uint32_t>(f.zero_offset));
+  return static_cast<size_t>(p - out);
+}
+
 bool read_payload(const uint8_t* p, size_t n, Hello* f) {
   if (!check_header(p, n, FrameType::Hello, 11, &f->seq, &f->t_us)) return false;
   f->protocol = p[7];
@@ -152,6 +161,14 @@ bool read_payload(const uint8_t* p, size_t n, Event* f) {
 bool read_payload(const uint8_t* p, size_t n, Command* f) {
   if (!check_header(p, n, FrameType::Command, 1, &f->seq, &f->t_us)) return false;
   f->command = p[7];
+  return true;
+}
+
+bool read_payload(const uint8_t* p, size_t n, Calibrate* f) {
+  if (!check_header(p, n, FrameType::Calibrate, 8, &f->seq, &f->t_us)) return false;
+  uint32_t bits = get_u32(p + 7);
+  memcpy(&f->counts_per_newton, &bits, sizeof bits);
+  f->zero_offset = static_cast<int32_t>(get_u32(p + 11));
   return true;
 }
 

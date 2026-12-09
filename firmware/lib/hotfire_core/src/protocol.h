@@ -18,7 +18,9 @@ constexpr size_t kMaxPayload = 64;
 // COBS adds one byte per 254, plus the CRC (2) and the delimiter (1).
 constexpr size_t kMaxWire = kMaxPayload + 2 + (kMaxPayload + 2) / 254 + 1 + 1;
 
-enum class FrameType : uint8_t { Hello = 0x01, Sample = 0x02, Event = 0x03, Command = 0x10 };
+enum class FrameType : uint8_t {
+  Hello = 0x01, Sample = 0x02, Event = 0x03, Command = 0x10, Calibrate = 0x11
+};
 
 enum Flags : uint8_t {
   kFlagKey = 0x01,
@@ -61,6 +63,14 @@ struct Command {
   uint8_t command;
 };
 
+// Host -> device: store a new load-cell calibration (accepted only in SAFE).
+struct Calibrate {
+  uint16_t seq;
+  uint32_t t_us;
+  float counts_per_newton;
+  int32_t zero_offset;
+};
+
 uint16_t crc16_ccitt(const uint8_t* data, size_t len, uint16_t crc = 0xFFFF);
 
 // Returns bytes written to `out` (capacity >= len + len / 254 + 1).
@@ -73,12 +83,14 @@ size_t write_payload(const Hello& f, uint8_t* out);
 size_t write_payload(const Sample& f, uint8_t* out);
 size_t write_payload(const Event& f, uint8_t* out);
 size_t write_payload(const Command& f, uint8_t* out);
+size_t write_payload(const Calibrate& f, uint8_t* out);
 
 // Payload parsers: return false if the type or length does not match.
 bool read_payload(const uint8_t* p, size_t n, Hello* f);
 bool read_payload(const uint8_t* p, size_t n, Sample* f);
 bool read_payload(const uint8_t* p, size_t n, Event* f);
 bool read_payload(const uint8_t* p, size_t n, Command* f);
+bool read_payload(const uint8_t* p, size_t n, Calibrate* f);
 
 // Append CRC, COBS-encode and terminate. Returns wire length (<= kMaxWire).
 size_t frame_payload(const uint8_t* payload, size_t n, uint8_t* wire);

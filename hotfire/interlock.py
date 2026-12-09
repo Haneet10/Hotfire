@@ -72,6 +72,7 @@ class Reason(IntEnum):
     REFUSED_KEY_CYCLE = 15
     REFUSED_STATE = 16
     FIRE_CMD = 17
+    REFUSED_VALUE = 18  #: CALIBRATE with an impossible slope or offset (device only)
 
 
 @dataclass(frozen=True, slots=True)
