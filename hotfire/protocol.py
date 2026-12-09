@@ -38,6 +38,7 @@ class FrameType(IntEnum):
     SAMPLE = 0x02  #: device -> host, one per load-cell conversion
     EVENT = 0x03  #: device -> host, interlock state change or refusal
     COMMAND = 0x10  #: host -> device
+    CALIBRATE = 0x11  #: host -> device, store a new load-cell calibration
 
 
 class Flags(IntFlag):
@@ -113,7 +114,25 @@ class Command:
     _BODY = struct.Struct("<B")
 
 
-Frame = Hello | Sample | Event | Command
+@dataclass(frozen=True, slots=True)
+class Calibrate:
+    """Host request to store a load-cell calibration in the device's flash.
+
+    Accepted only in SAFE. The device acknowledges with a :class:`Hello`
+    carrying the new values, or refuses with an :class:`Event`
+    (``REFUSED_STATE`` when not SAFE, ``REFUSED_VALUE`` for a bad slope or
+    offset).
+    """
+
+    seq: int
+    t_us: int
+    counts_per_newton: float
+    zero_offset: int
+
+    _BODY = struct.Struct("<fi")
+
+
+Frame = Hello | Sample | Event | Command | Calibrate
 
 
 class ProtocolError(ValueError):
@@ -203,6 +222,8 @@ def _body(frame: Frame) -> tuple[FrameType, bytes]:
         return FrameType.EVENT, Event._BODY.pack(frame.from_state, frame.to_state, frame.reason)
     if isinstance(frame, Command):
         return FrameType.COMMAND, Command._BODY.pack(frame.command)
+    if isinstance(frame, Calibrate):
+        return FrameType.CALIBRATE, Calibrate._BODY.pack(frame.counts_per_newton, frame.zero_offset)
     if isinstance(frame, Hello):
         return FrameType.HELLO, Hello._BODY.pack(
             frame.protocol, frame.sample_hz, frame.counts_per_newton, frame.zero_offset
@@ -238,6 +259,8 @@ def decode_payload(payload: bytes) -> Frame:
             return Command(seq, t_us, *Command._BODY.unpack(body))
         if ftype == FrameType.HELLO:
             return Hello(seq, t_us, *Hello._BODY.unpack(body))
+        if ftype == FrameType.CALIBRATE:
+            return Calibrate(seq, t_us, *Calibrate._BODY.unpack(body))
     except struct.error as exc:
         raise ProtocolError(f"bad body length for type 0x{ftype:02x}") from exc
     raise ProtocolError(f"unknown frame type 0x{ftype:02x}")

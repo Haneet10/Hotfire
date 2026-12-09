@@ -45,6 +45,8 @@ def golden_frames() -> list[tuple[str, proto.Frame]]:
         ("event_refused", proto.Event(241, 2_100_000, 0, 0, 15)),
         ("command_arm", proto.Command(9, 2_000_000, int(Cmd.ARM))),
         ("command_heartbeat", proto.Command(10, 2_200_000, int(Cmd.HEARTBEAT))),
+        ("calibrate", proto.Calibrate(11, 2_400_000, 4287.5, 83_950)),
+        ("calibrate_negative", proto.Calibrate(12, 0, -1021.25, -2_000_000)),
     ]
 
 

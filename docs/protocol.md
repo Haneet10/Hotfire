@@ -30,6 +30,7 @@ payload = type:u8  seq:u16  t_us:u32  body...
 | `0x02` | SAMPLE | device → host | `load_raw:i32 temp_q:i16 state:u8 flags:u8` | 15 B |
 | `0x03` | EVENT | device → host | `from_state:u8 to_state:u8 reason:u8` | 10 B |
 | `0x10` | COMMAND | host → device | `command:u8` | 8 B |
+| `0x11` | CALIBRATE | host → device | `counts_per_newton:f32 zero_offset:i32` | 15 B |
 
 HELLO is sent on boot and then once a second, so a host that connects late
 still gets the load-cell calibration. SAMPLE goes out once per HX711
@@ -55,6 +56,19 @@ baud link, which leaves plenty of headroom for a faster ADC later.
 
 `1` ARM, `2` DISARM, `3` FIRE, `4` ABORT, `5` TARE, `6` HEARTBEAT. Every
 command counts as a heartbeat; the host sends HEARTBEAT every 200 ms.
+
+TARE (SAFE only) averages the next 40 conversions into a new zero offset.
+
+### Calibration (CALIBRATE)
+
+Replaces the load-cell slope and zero offset (SAFE only). The device checks
+that the slope is finite with `1 ≤ |counts_per_newton| ≤ 10⁶` (negative is
+allowed, for a cell loaded in compression) and that the offset is inside the
+24-bit range, stores both in flash, and answers with a HELLO carrying the new
+values. TARE answers the same way when it finishes. A refusal is an EVENT
+with `from_state == to_state`: `REFUSED_STATE` when not SAFE, `REFUSED_FAULT`
+for a TARE with the load cell faulted, `REFUSED_VALUE` for out-of-range
+numbers.
 
 ## Interlock
 
@@ -96,10 +110,10 @@ the stand can be armed again, so one key turn can never fire twice.
 | 2 | DISARM_CMD | 11 | FAULT_CLEARED |
 | 3 | ABORT_CMD | 12 | REFUSED_KEY |
 | 4 | KEY_OFF | 13 | REFUSED_CONTINUITY |
-| 5 | CONTINUITY_LOST | 14 | REFUSED_FAULT (reserved) |
+| 5 | CONTINUITY_LOST | 14 | REFUSED_FAULT |
 | 6 | HEARTBEAT_LOST | 15 | REFUSED_KEY_CYCLE |
 | 7 | ARM_TIMEOUT | 16 | REFUSED_STATE |
 | 8 | COUNTDOWN_DONE | 17 | FIRE_CMD |
-| 9 | FIRE_COMPLETE | | |
+| 9 | FIRE_COMPLETE | 18 | REFUSED_VALUE |
 
 An EVENT with `from_state == to_state` is a refused request.

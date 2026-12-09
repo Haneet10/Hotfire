@@ -125,11 +125,12 @@ static void test_golden_frames() {
       case FrameType::Sample: ok = reencode<Sample>(payload, &round); break;
       case FrameType::Event: ok = reencode<Event>(payload, &round); break;
       case FrameType::Command: ok = reencode<Command>(payload, &round); break;
+      case FrameType::Calibrate: ok = reencode<Calibrate>(payload, &round); break;
     }
     CHECK(ok && round == payload);
     ++count;
   }
-  CHECK(count >= 10);
+  CHECK(count >= 12);
   printf("  %d golden frames\n", count);
 }
 

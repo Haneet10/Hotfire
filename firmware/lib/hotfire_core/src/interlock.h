@@ -21,7 +21,7 @@ enum class Reason : uint8_t {
   None = 0, ArmedOk = 1, DisarmCmd = 2, AbortCmd = 3, KeyOff = 4, ContinuityLost = 5,
   HeartbeatLost = 6, ArmTimeout = 7, CountdownDone = 8, FireComplete = 9, SensorFault = 10,
   FaultCleared = 11, RefusedKey = 12, RefusedContinuity = 13, RefusedFault = 14,
-  RefusedKeyCycle = 15, RefusedState = 16, FireCmd = 17
+  RefusedKeyCycle = 15, RefusedState = 16, FireCmd = 17, RefusedValue = 18
 };
 
 struct InterlockConfig {

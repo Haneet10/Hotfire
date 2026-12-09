@@ -14,6 +14,9 @@ from . import __version__
 from .analysis import BurnReport, analyze
 from .ballistics import G0, PRESETS, BurnResult, Motor, simulate_burn
 from .capture import TestRecord, load, write_csv
+from .interlock import State
+from .link import BAUD, Link, PortInfo, SerialLink, SimLink, auto_port, list_ports
+from .record import LiveStatus, record
 from .simulate import HostScript, SimulatedStand
 
 BLOCKS = " ▁▂▃▄▅▆▇█"
@@ -190,6 +193,135 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ports(args: argparse.Namespace) -> int:
+    ports = list_ports()
+    if not ports:
+        print("  no serial ports found. Plug in the stand (a data-capable USB cable helps).")
+        return 1
+    print()
+    for p in ports:
+        mark = accent("●") if p.bridge else dim("○")
+        print(f"  {mark} {bold(p.device):<24} {dim(p.label())}")
+    print()
+    try:
+        print(f"  {dim('auto-detect picks')} {auto_port(ports).device}\n")
+    except ValueError as exc:
+        print(f"  {dim(str(exc))}\n")
+    return 0
+
+
+def _open_link(args: argparse.Namespace) -> tuple[Link, dict[str, object]]:
+    """The serial port named or auto-detected, or the simulator with --sim."""
+    if getattr(args, "sim", False):
+        stand = SimulatedStand(motor=_motor(args), seed=args.seed, script=HostScript())
+        link = SimLink(stand, speed=args.speed)
+        return link, {"kind": "simulator", "motor": stand.motor.name, "speed": args.speed}
+    port: PortInfo
+    if args.port:
+        known = {p.device: p for p in list_ports()}
+        port = known.get(args.port, PortInfo(args.port))
+    else:
+        port = auto_port(list_ports())
+    serial_link = SerialLink(port, args.baud)
+    source: dict[str, object] = {
+        "kind": "serial",
+        "port": port.device,
+        "device": port.label(),
+        "baud": args.baud,
+    }
+    return serial_link, source
+
+
+STATE_STYLE = {
+    State.SAFE: dim,
+    State.ARMED: accent,
+    State.COUNTDOWN: accent,
+    State.FIRING: accent,
+    State.LOCKOUT: bold,
+}
+
+
+def status_line(st: LiveStatus) -> str:
+    """One calm line of live readings (updated a few times a second)."""
+    shown = None if st.thrust_n is None else (st.thrust_n if abs(st.thrust_n) >= 0.05 else 0.0)
+    thrust = f"{shown:8.1f} N" if shown is not None else "      -- N"
+    temp = f"{st.temp_c:6.1f} °C" if st.temp_c is not None else "   -- °C"
+    state = STATE_STYLE[st.state](f"{st.state.name:<9}")
+    health = f"{st.rate_hz:4.0f} Hz"
+    if st.errors or st.dropped:
+        health += f"  {st.errors} bad / {st.dropped} lost"
+    if st.reconnects:
+        health += f"  {st.reconnects} reconnects"
+    return (
+        f"  {dim(f'{st.elapsed_s:6.1f} s')}  {state} {bold(thrust)}  "
+        f"{dim('peak')} {st.peak_n:6.1f} N  {temp}  {dim(health)}"
+    )
+
+
+def cmd_record(args: argparse.Namespace) -> int:
+    link, source = _open_link(args)
+    tty = sys.stdout.isatty()
+    print(f"\n  {accent('HOTFIRE')}  recording from {link.name}")
+    print(f"  {dim('Ctrl+C stops and saves. Raw bytes are flushed to disk 4 times a second.')}\n")
+
+    def show(st: LiveStatus) -> None:
+        if tty:
+            print("\r" + status_line(st) + "\033[K", end="", flush=True)
+
+    duration = args.duration
+    until = None
+    if isinstance(link, SimLink) and duration is None:
+        sim = link
+        until = lambda: sim.done  # noqa: E731
+    result = record(
+        link, Path(args.out), source, name=args.name, duration=duration, until=until, on_status=show
+    )
+    if tty:
+        print()
+    meta = result.meta
+    ln = meta["link"]
+    print(f"\n  {dim('saved')}  {result.folder}/")
+    print(f"  {dim('raw.bin')}  {ln['bytes']:,} bytes, {ln['frames']:,} frames", end="")
+    extra = [
+        f"{ln['decode_errors']} corrupt" if ln["decode_errors"] else "",
+        f"{ln['dropped_frames']} lost" if ln["dropped_frames"] else "",
+        f"{ln['reconnects']} reconnects" if ln["reconnects"] else "",
+    ]
+    extra = [e for e in extra if e]
+    print(f" ({', '.join(extra)})" if extra else "")
+    if "csv" in meta["files"]:
+        print(f"  {dim('data.csv')} {meta['samples']:,} samples")
+    burn = meta.get("burn")
+    if burn:
+        print(
+            f"  {dim('burn')}     {bold(burn['designation'])}  "
+            f"{burn['total_impulse_Ns']:.1f} N·s, {burn['burn_time_s']:.2f} s"
+        )
+        print(f"  {dim('next')}     hotfire analyze {result.folder / 'raw.bin'}")
+    elif "note" in meta:
+        print(f"  {accent('note')}: {meta['note']}")
+    else:
+        print(f"  {dim('no burn in this capture (dry run)')}")
+    print()
+    return 0
+
+
+def cmd_calibrate(args: argparse.Namespace) -> int:
+    from .calibration import run_wizard
+
+    link, _ = _open_link(args)
+    print(f"\n  {accent('HOTFIRE')}  load-cell calibration on {link.name}\n")
+    try:
+        cal = run_wizard(link, args.mass, seconds=args.seconds)
+    except RuntimeError as exc:
+        print(f"hotfire: error: {exc}", file=sys.stderr)
+        return 2
+    finally:
+        link.close()
+    print()
+    return 0 if cal is not None else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="hotfire",
@@ -231,6 +363,32 @@ def build_parser() -> argparse.ArgumentParser:
         help="burn threshold, %% of peak (default 5)",
     )
     sp.set_defaults(func=cmd_analyze)
+
+    def port_args(sp: argparse.ArgumentParser) -> None:
+        sp.add_argument("--port", help="serial port (default: auto-detect the ESP32)")
+        sp.add_argument("--baud", type=int, default=BAUD, help=f"default {BAUD}")
+
+    sp = sub.add_parser("ports", help="list serial ports and the one auto-detect would use")
+    sp.set_defaults(func=cmd_ports)
+
+    sp = sub.add_parser("record", help="record a test from the stand (or --sim) into a session")
+    port_args(sp)
+    sp.add_argument("--sim", action="store_true", help="record the simulated stand instead")
+    motor_args(sp)
+    sp.add_argument("--seed", type=int, default=7, help="simulator noise seed")
+    sp.add_argument(
+        "--speed", type=float, default=1.0, help="simulator speed, x real time (0 = instant)"
+    )
+    sp.add_argument("--out", default="sessions", help="folder for sessions (default ./sessions)")
+    sp.add_argument("--name", help="label for the session folder, e.g. 'h127-first-light'")
+    sp.add_argument("--duration", type=float, metavar="S", help="stop after S seconds")
+    sp.set_defaults(func=cmd_record)
+
+    sp = sub.add_parser("calibrate", help="two-point load-cell calibration, stored on the stand")
+    port_args(sp)
+    sp.add_argument("--mass", type=float, required=True, metavar="KG", help="reference mass (kg)")
+    sp.add_argument("--seconds", type=float, default=3.0, help="averaging time per point")
+    sp.set_defaults(func=cmd_calibrate, sim=False)
     return p
 
 
@@ -238,7 +396,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return int(args.func(args))
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RuntimeError) as exc:
         print(f"hotfire: error: {exc}", file=sys.stderr)
         return 2
 

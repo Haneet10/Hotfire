@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hotfire"
-version = "0.1.0"
+version = "0.2.0"
 description = "Rocket-motor test-stand DAQ: ESP32 firmware, serial ingest, burn analysis and a hardware-free simulator"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -18,7 +18,8 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10"]
+serial = ["pyserial>=3.5"]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10", "pyserial>=3.5"]
 
 [project.scripts]
 hotfire = "hotfire.cli:main"
@@ -51,5 +52,5 @@ strict = true
 warn_unused_ignores = false
 
 [[tool.mypy.overrides]]
-module = "numpy.*"
+module = ["numpy.*", "serial.*"]
 ignore_missing_imports = true
