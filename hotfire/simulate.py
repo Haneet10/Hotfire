@@ -68,6 +68,84 @@ class Truth:
     fire_s: float = math.nan
 
 
+class StandPhysics:
+    """Motor, case heating and sensor models of the stand, one control tick at a time.
+
+    Shared by the scripted :class:`SimulatedStand` and the interactive
+    :class:`hotfire.bench.Bench`, so both produce the same signals. Call
+    :meth:`step` once per tick, then :meth:`load_raw` for each HX711
+    conversion due in that tick.
+    """
+
+    __slots__ = (
+        "_rough",
+        "_wall_c",
+        "burn",
+        "burn_len",
+        "case_c",
+        "ignition_s",
+        "next_tc_s",
+        "rng",
+        "sensors",
+        "tc_fault",
+        "temp_q",
+        "tick_s",
+    )
+
+    def __init__(
+        self, burn: BurnResult, sensors: SensorConfig, rng: np.random.Generator, tick_s: float
+    ) -> None:
+        self.burn = burn
+        self.burn_len = float(burn.t[-1])
+        self.sensors = sensors
+        self.rng = rng
+        self.tick_s = tick_s
+        self.ignition_s = math.nan  #: first pressure rise, NaN until lit
+        self._wall_c = self.case_c = sensors.ambient_c
+        self._rough = 0.0
+        self.temp_q = round(sensors.ambient_c * 4)
+        self.next_tc_s = 0.0
+        self.tc_fault = False  #: thermocouple unplugged: the reading holds
+
+    def ignite(self, relay_on_s: float) -> None:
+        """The relay closed at ``relay_on_s``; the grain lights after the ignition delay."""
+        self.ignition_s = relay_on_s + self.sensors.ignition_delay_s
+
+    def burning(self, t_s: float) -> bool:
+        tb = t_s - self.ignition_s
+        return 0.0 <= tb <= self.burn_len
+
+    def step(self, t_s: float) -> float:
+        """Advance the thermal model to ``t_s`` and return the true thrust (N)."""
+        sc = self.sensors
+        tb = t_s - self.ignition_s if not math.isnan(self.ignition_s) else -1.0
+        burning = 0.0 <= tb <= self.burn_len
+        thrust = float(np.interp(tb, self.burn.t, self.burn.thrust)) if burning else 0.0
+        pc_mpa = float(np.interp(tb, self.burn.t, self.burn.pressure)) / 1e6 if burning else 0.0
+        # Two-node case heating: liner wall heated by the gas, case lags it.
+        dt = self.tick_s
+        self._wall_c += dt * (25.0 * max(pc_mpa - 0.1, 0.0) - (self._wall_c - self.case_c) / 2.5)
+        self.case_c += dt * (
+            (self._wall_c - self.case_c) / 2.5 - (self.case_c - sc.ambient_c) / 120.0
+        )
+        if t_s >= self.next_tc_s:
+            reading = round((self.case_c + self.rng.normal(0.0, 0.12)) * 4)
+            if not self.tc_fault:  # the MAX31855 driver holds the last good value
+                self.temp_q = reading
+            self.next_tc_s += 1.0 / sc.tc_hz
+        return thrust
+
+    def load_raw(self, thrust_n: float, static_n: float = 0.0) -> int:
+        """One HX711 conversion: thrust plus any static load, with roughness and noise."""
+        sc = self.sensors
+        alpha = 0.35  # first-order shaping of the roughness noise
+        self._rough = (1 - alpha) * self._rough + alpha * self.rng.normal(0.0, 1.0)
+        force = thrust_n * (1.0 + sc.roughness * self._rough * 1.8) + static_n
+        raw = sc.zero_offset + force * sc.counts_per_newton
+        raw += self.rng.normal(0.0, sc.adc_noise_counts)
+        return int(np.clip(round(raw), -(1 << 23), (1 << 23) - 1))
+
+
 @dataclass(slots=True)
 class SimulatedStand:
     """Scripted, deterministic simulation of one static fire."""
@@ -95,7 +173,7 @@ class SimulatedStand:
 
     def _run(self, burn: BurnResult, truth: Truth) -> Iterator[tuple[float, proto.Frame]]:
         sc, hs = self.sensors, self.script
-        rng = np.random.default_rng(self.seed)
+        phys = StandPhysics(burn, sc, np.random.default_rng(self.seed), self.tick_ms / 1000.0)
         lock = Interlock(self.interlock_config)
         seq = 0
 
@@ -119,22 +197,14 @@ class SimulatedStand:
         yield 0.0, hello(0)
         next_hello_ms = 1000
 
-        burn_t, burn_f, burn_p = burn.t, burn.thrust, burn.pressure
-        burn_len = float(burn_t[-1])
+        burn_len = phys.burn_len
         sample_period_us = round(1e6 / sc.sample_hz)
         next_sample_us = sample_period_us
-        tc_period_s = 1.0 / sc.tc_hz
-        next_tc_s = 0.0
-        temp_q = round(sc.ambient_c * 4)
-        wall_c = case_c = sc.ambient_c
-        rough = 0.0
         relay_on_s = math.nan
-        ignition_s = math.nan
         fire_end_s = math.nan
         end_s = hs.fire_s + self.interlock_config.countdown_ms / 1000 + 30.0
         cmds = self._command_schedule()
         cmd_i = 0
-        dt = self.tick_ms / 1000.0
 
         t_ms = 0
         while True:
@@ -157,8 +227,8 @@ class SimulatedStand:
                 yield t_s, proto.Event(next_seq(), t_ms * 1000, tr.src, tr.dst, tr.reason)
                 if tr.dst == State.FIRING:
                     relay_on_s = t_s
-                    ignition_s = t_s + sc.ignition_delay_s
-                    truth.fire_s, truth.ignition_s = t_s, ignition_s
+                    phys.ignite(t_s)
+                    truth.fire_s, truth.ignition_s = t_s, phys.ignition_s
                 if tr.src == State.FIRING:
                     fire_end_s = t_s
 
@@ -167,25 +237,10 @@ class SimulatedStand:
                 next_hello_ms += 1000
 
             # --- physics --------------------------------------------------
-            tb = t_s - ignition_s if not math.isnan(ignition_s) else -1.0
-            burning = 0.0 <= tb <= burn_len
-            thrust = float(np.interp(tb, burn_t, burn_f)) if burning else 0.0
-            pc_mpa = float(np.interp(tb, burn_t, burn_p)) / 1e6 if burning else 0.0
-            # Two-node case heating: liner wall heated by the gas, case lags it.
-            wall_c += dt * (25.0 * max(pc_mpa - 0.1, 0.0) - (wall_c - case_c) / 2.5)
-            case_c += dt * ((wall_c - case_c) / 2.5 - (case_c - sc.ambient_c) / 120.0)
-
-            if t_s >= next_tc_s:
-                temp_q = round((case_c + rng.normal(0.0, 0.12)) * 4)
-                next_tc_s += tc_period_s
+            thrust = phys.step(t_s)
 
             while next_sample_us <= t_ms * 1000:
-                alpha = 0.35  # first-order shaping of the roughness noise
-                rough = (1 - alpha) * rough + alpha * rng.normal(0.0, 1.0)
-                force = thrust * (1.0 + sc.roughness * rough * 1.8)
-                raw = sc.zero_offset + force * sc.counts_per_newton
-                raw += rng.normal(0.0, sc.adc_noise_counts)
-                raw_i = int(np.clip(round(raw), -(1 << 23), (1 << 23) - 1))
+                raw_i = phys.load_raw(thrust)
                 flags = proto.Flags(0)
                 if key:
                     flags |= proto.Flags.KEY
@@ -197,11 +252,16 @@ class SimulatedStand:
                     flags |= proto.Flags.HEARTBEAT
                 yield (
                     next_sample_us / 1e6,
-                    proto.Sample(next_seq(), next_sample_us, raw_i, temp_q, int(lock.state), flags),
+                    proto.Sample(
+                        next_seq(), next_sample_us, raw_i, phys.temp_q, int(lock.state), flags
+                    ),
                 )
                 next_sample_us += sample_period_us
 
-            if not math.isnan(ignition_s) and t_s > ignition_s + burn_len + hs.post_burn_s:
+            if (
+                not math.isnan(phys.ignition_s)
+                and t_s > phys.ignition_s + burn_len + hs.post_burn_s
+            ):
                 break
             t_ms += self.tick_ms
 

@@ -7,6 +7,10 @@
   <img alt="Thrust curve of a simulated KNSB H127 static fire with burn window, impulse, case temperature and the interlock timeline" src="assets/hero-light.svg">
 </picture>
 
+**Live console: [haneet10.github.io/Hotfire](https://haneet10.github.io/Hotfire/)**. Press
+*Run the demo fire* and a simulated stand in your browser arms, counts down and fires an H-class
+motor through the same interlock and wire protocol as the real board.
+
 A static fire bolts a motor to a load cell and records its thrust curve. That curve
 gives the real impulse, motor class and specific impulse, so it is the only honest
 way to qualify a home-built motor before it flies. Hotfire is the full chain:
@@ -18,6 +22,8 @@ way to qualify a home-built motor before it flies. Hotfire is the full chain:
 | **Protocol** | Compact binary frames, COBS-delimited and CRC-16 checked, that survive a noisy USB link next to a burning motor. |
 | **Simulator** | A byte-exact stand-in for the board: it runs the same interlock and lights a motor whose thrust comes from an internal-ballistics model. |
 | **Ingest** | `hotfire record` finds the board, survives unplugs and resets, and writes a session folder (raw bytes, CSV, metadata, burn summary). `hotfire calibrate` runs a two-point load-cell calibration and stores it on the board. |
+| **Bridge** | `hotfire serve` streams the board (or an interactive simulated stand) to browsers over WebSocket, with one controller at a time, heartbeat ownership and origin checks. |
+| **Dashboard** (`web/`) | Instrument-panel console on GitHub Pages: live thrust and case temperature, interlock lamps, guarded ARM / FIRE, burn report. Runs the stand in the browser, or connects to the bridge or to a board over Web Serial. |
 | **Analysis** | NFPA 1125 burn time, total impulse, class and designation (`H127`), Isp, ignition delay and noise floor. |
 
 ## Quick start
@@ -70,11 +76,34 @@ hotfire record --sim --name first-light   # streams in real time; --speed 0 for 
   burn     H127  171.1 N·s, 1.35 s
 ```
 
+### The dashboard
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/dashboard-dark.png">
+  <img alt="Hotfire console after a simulated static fire: thrust trace with the burn window shaded, case temperature rising, interlock back to SAFE, H127 burn report and the event log" src="assets/dashboard-light.png">
+</picture>
+
+Open the [live console](https://haneet10.github.io/Hotfire/) and choose a source:
+
+* **Simulated stand** (default): the stand runs in the tab. Turn the key, arm, lift the cover
+  and hold *Fire*; reload the motor and connect a fresh igniter between shots. Unplug the
+  thermocouple to see a lockout.
+* **Bridge**: run `hotfire serve` next to the board (or `hotfire serve --sim`), then open
+  `https://haneet10.github.io/Hotfire/?bridge=ws://localhost:8765`. Several browsers can watch;
+  one controls.
+* **USB**: Chrome or Edge talk to the board directly through Web Serial.
+
+Keyboard: `Esc` aborts from anywhere, `Space`/`Enter` held on *Fire* fires, `T` switches theme.
+The console sends the heartbeat the board needs to stay armed, so closing or backgrounding
+the tab disarms the stand within half a second.
+
 More commands:
 
 ```bash
 hotfire ports                       # list serial ports, and which one auto-detect picks
 hotfire calibrate --mass 2.0        # two-point load-cell calibration with a 2 kg reference, stored on the board
+hotfire calibrate --sim --mass 2    # the same wizard against the interactive simulated stand
+hotfire serve                       # WebSocket bridge for the dashboard (--sim for the simulated stand)
 hotfire motor --throat 5.5          # predict pressure and thrust for a different nozzle throat (mm)
 hotfire decode hotfire-sim.bin      # raw serial capture -> calibrated CSV (events kept as comments)
 hotfire analyze test.csv --prop-mass 153   # analyse any capture or CSV, with Isp from propellant mass
@@ -87,9 +116,9 @@ from another stand works too: only `t_s` and `thrust_N` are required.
 
 Built in daily parts; see [docs/roadmap.md](docs/roadmap.md). Done: the protocol,
 interlock, simulator, analysis and CLI; the ESP32 firmware (drivers, 1 kHz stand
-loop, flash calibration); live recording and calibration from the host. Next: a
-WebSocket bridge, a live instrument-panel dashboard on GitHub Pages, a post-fire
-report, and a hardware guide.
+loop, flash calibration); live recording and calibration from the host; the WebSocket bridge and an interactive
+simulated stand; the live dashboard. Next: a post-fire report with RASP export, and a
+hardware guide.
 
 ## For engineers
 
@@ -132,6 +161,22 @@ about 1/15 of the single-sample noise; the wizard reports resolution, noise and
 slope uncertainty, sends the result in a CALIBRATE frame, and checks the board's
 acknowledging HELLO bit for bit.
 
+**Dashboard.** The browser carries TypeScript ports of the protocol, the interlock and the
+stand. They are not trusted on their own: the protocol port re-encodes every golden frame
+byte for byte, the interlock port replays the same 2 596 golden steps as the firmware, and the
+burn analysis reproduces the Python report on the same capture to six decimals. The motor's
+thrust and pressure curves are exported from the Python ballistics model
+(`python -m hotfire.webdata`), so there is one physics model, and a test fails if the export
+is stale. Motion is deliberately calm: the strip chart glides on a display clock, axes ease to
+new ranges, text refreshes four times a second, nothing blinks, and the countdown is a smooth
+arc with whole-second numerals.
+
+**Bridge.** The bridge forwards the board's bytes untouched, so the dashboard decodes a bridge,
+a USB port and its own simulator with one code path. It never generates heartbeats: if the
+controlling tab freezes, the board's own timeout disarms it. Browser frames must decode to
+COMMAND or CALIBRATE to be relayed, and only from the controller. Message list in
+[docs/protocol.md](docs/protocol.md#websocket-bridge-hotfire-serve).
+
 **Protocol.** `COBS(type, seq, t_us, body, CRC-16/CCITT)` + `0x00`, little-endian.
 Sequence numbers expose dropped frames; HELLO repeats every second so a late host
 still gets the calibration. Full spec in [docs/protocol.md](docs/protocol.md).
@@ -148,6 +193,8 @@ make -C firmware sitl && firmware/build/sitl run.bin && hotfire analyze run.bin
 pio run -d firmware          # build the ESP32 image (pio run -d firmware -t upload to flash)
 python -m hotfire.golden     # regenerate golden vectors after a deliberate protocol/interlock change
 python scripts/render_readme.py   # redraw the README figure from the pipeline
+python -m hotfire.webdata    # re-export motor curves and fixtures for the dashboard
+cd web && npm ci && npm test && npm run dev   # dashboard: tests, then http://localhost:5173
 ```
 
 ## Safety

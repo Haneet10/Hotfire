@@ -117,3 +117,35 @@ the stand can be armed again, so one key turn can never fire twice.
 | 9 | FIRE_COMPLETE | 18 | REFUSED_VALUE |
 
 An EVENT with `from_state == to_state` is a refused request.
+
+## WebSocket bridge (`hotfire serve`)
+
+`hotfire serve` owns the serial port (or, with `--sim`, an interactive simulated
+stand) and relays it to browsers at `ws://localhost:8765`. Implementation:
+`hotfire/serve.py`; the dashboard side is `web/src/sources.ts`.
+
+**Binary messages** carry the wire protocol unchanged. Board to browser: every byte
+the board sent, in arrival order (chunk boundaries are arbitrary; decode with a
+stream decoder). A new client also gets the latest HELLO immediately. Browser to
+board: whole COBS frames (ending in `0x00`) that decode to COMMAND or CALIBRATE;
+anything else is refused and never reaches the board.
+
+**Text messages** are JSON.
+
+| Direction | Message | Meaning |
+| --- | --- | --- |
+| bridge → client | `{"type":"welcome","bridge":1,"you":3,"kind":"simulator"\|"serial","link":"…","stale_s":1.0}` | sent once on connect |
+| bridge → client | `{"type":"status","clients":2,"controller":3,"controller_fresh":true,"you":3,"bench":{…}}` | on every change and once a second; `bench` only for the simulator |
+| bridge → client | `{"type":"refused","why":"…"}` | a message was not acted on |
+| client → bridge | `{"op":"take"}` / `{"op":"release"}` | ask for / give up control |
+| client → bridge | `{"op":"bench","key":true,"igniter":true,"thermocouple":false,"reload":true,"load_n":19.6}` | simulator only: the operator's hands (any subset of fields) |
+
+**Rules.** Anyone may watch; one client at a time is the controller and only it may
+send frames or touch the bench. The controller keeps control by sending commands
+(the dashboard sends HEARTBEAT every 200 ms, which the board needs anyway); after
+1 s of silence another client may take over. The bridge never invents heartbeats,
+so a frozen tab or dropped network disarms the board through its own 500 ms
+heartbeat timeout. It listens on loopback by default and accepts browser
+connections only from `https://haneet10.github.io` and local pages
+(`http://localhost:*`), because any website can otherwise open a WebSocket to
+`localhost`; add others with `--allow-origin`.

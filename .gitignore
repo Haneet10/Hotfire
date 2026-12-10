@@ -9,4 +9,5 @@ firmware/build/
 .pio/
 *.bin
 !tests/**/*.bin
+!web/test/fixtures/*.bin
 hotfire-sim.csv

@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hotfire · static-fire console</title>
+    <meta
+      name="description"
+      content="Live console for a rocket-motor test stand: thrust trace, safety interlock and guarded fire control. Runs a simulated stand in your browser, or a real ESP32 over USB."
+    />
+    <meta name="theme-color" content="#12100e" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2312100e'/%3E%3Cpath d='M5 25 L11 25 L13 9 L19 9 L21 25 L27 25' fill='none' stroke='%23ff6b1a' stroke-width='3'/%3E%3C/svg%3E" />
+    <script>
+      try {
+        const t = localStorage.getItem('hotfire-theme');
+        if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+        else if (matchMedia('(prefers-color-scheme: light)').matches) document.documentElement.dataset.theme = 'light';
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#console">Skip to the console</a>
+    <header class="top">
+      <div class="brand">
+        <span class="wordmark">HOTFIRE</span>
+        <span class="tagline">static-fire console</span>
+      </div>
+      <div class="source" role="radiogroup" aria-label="Data source">
+        <button type="button" role="radio" aria-checked="true" data-source="sim">Simulated stand</button>
+        <button type="button" role="radio" aria-checked="false" data-source="bridge">Bridge</button>
+        <button type="button" role="radio" aria-checked="false" data-source="serial">USB</button>
+      </div>
+      <div class="top-right">
+        <span class="link-health" id="link-health" aria-live="off">connecting…</span>
+        <button type="button" class="icon-btn" id="theme" aria-label="Switch to light theme" title="Theme (T)">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 3.5 A6.5 6.5 0 0 1 10 16.5 Z" fill="currentColor"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="console">
+      <section class="intro" aria-labelledby="intro-title">
+        <div>
+          <h1 id="intro-title">Light a rocket motor from your browser.</h1>
+          <p>
+            A console for a static-fire test stand: a load cell measures the motor's thrust while a
+            safety interlock decides when the igniter may fire. The stand here is simulated in your browser
+            with the same interlock logic and wire protocol as the real ESP32 board, so every button behaves as it would on the range.
+          </p>
+        </div>
+        <div class="intro-actions">
+          <button type="button" class="btn primary" id="demo">Run the demo fire</button>
+          <a class="btn quiet" href="https://github.com/Haneet10/Hotfire">Source and docs</a>
+        </div>
+      </section>
+
+      <div class="grid">
+        <section class="panel trace" aria-labelledby="trace-title">
+          <header class="panel-head">
+            <h2 id="trace-title">Thrust</h2>
+            <span class="panel-meta" id="trace-meta">load cell · HX711 · 80 SPS</span>
+          </header>
+          <dl class="readouts">
+            <div class="readout big"><dt>Thrust</dt><dd><span id="r-thrust">0.0</span><small>N</small></dd></div>
+            <div class="readout"><dt>Peak</dt><dd><span id="r-peak">0.0</span><small>N</small></dd></div>
+            <div class="readout"><dt>Impulse</dt><dd><span id="r-impulse">0.0</span><small>N·s</small></dd></div>
+            <div class="readout"><dt>Case temp</dt><dd><span id="r-temp">--</span><small>°C</small></dd></div>
+          </dl>
+          <div class="chart-wrap">
+            <canvas id="chart" role="img" aria-label="Live thrust and case temperature over the last 20 seconds"></canvas>
+            <div class="chart-empty" id="chart-empty">Waiting for the stand…</div>
+          </div>
+          <div class="legend" aria-hidden="true">
+            <span><i class="sw thrust"></i>thrust, N</span>
+            <span><i class="sw temp"></i>case temperature, °C</span>
+            <span><i class="sw burn"></i>burn window</span>
+          </div>
+        </section>
+
+        <aside class="panel lockpanel" aria-labelledby="lock-title">
+          <header class="panel-head">
+            <h2 id="lock-title">Interlock</h2>
+            <span class="panel-meta" id="control-meta">you have control</span>
+          </header>
+          <div class="state" id="state" data-state="0">
+            <div class="state-word" id="state-word" aria-live="polite">SAFE</div>
+            <div class="state-note" id="state-note">Relay open. Turn the key and connect an igniter to arm.</div>
+            <svg class="countdown" id="countdown" viewBox="0 0 64 64" aria-hidden="true">
+              <circle cx="32" cy="32" r="28" class="cd-track" />
+              <circle cx="32" cy="32" r="28" class="cd-arc" id="cd-arc" pathLength="100" />
+              <text x="32" y="38" text-anchor="middle" id="cd-text">3</text>
+            </svg>
+          </div>
+          <ol class="rail" aria-label="Interlock sequence">
+            <li data-s="0">Safe</li>
+            <li data-s="1">Armed</li>
+            <li data-s="2">Countdown</li>
+            <li data-s="3">Firing</li>
+          </ol>
+          <ul class="lamps" aria-label="Permissives">
+            <li id="l-key"><i></i>Arm key</li>
+            <li id="l-cont"><i></i>Igniter</li>
+            <li id="l-hb"><i></i>Heartbeat</li>
+            <li id="l-relay"><i></i>Relay</li>
+            <li id="l-tc"><i></i>Thermocouple</li>
+            <li id="l-link"><i></i>Link</li>
+          </ul>
+          <div class="controls">
+            <button type="button" class="btn arm" id="arm" aria-describedby="arm-hint">Arm</button>
+            <div class="fire-guard" id="fire-guard">
+              <button type="button" class="cover" id="cover" aria-pressed="false" aria-controls="fire">
+                <span>Lift cover</span>
+              </button>
+              <button type="button" class="btn fire" id="fire" disabled aria-describedby="fire-hint">
+                <span class="fire-fill" id="fire-fill"></span>
+                <span class="fire-label">Hold to fire</span>
+              </button>
+            </div>
+            <button type="button" class="btn abort" id="abort" title="Abort (Esc)">Abort <kbd>Esc</kbd></button>
+          </div>
+          <p class="hint" id="arm-hint">Arming needs the key, a good igniter and this console's heartbeat.</p>
+          <p class="hint" id="fire-hint">Lift the cover, then hold Fire for one second. Space or Enter works too.</p>
+          <button type="button" class="link-btn" id="tare">Tare load cell</button>
+        </aside>
+
+        <section class="panel bench" aria-labelledby="bench-title">
+          <header class="panel-head">
+            <h2 id="bench-title">On the stand</h2>
+            <span class="panel-meta" id="bench-meta">your hands, simulated</span>
+          </header>
+          <div class="bench-body" id="bench-body">
+            <button type="button" class="keyswitch" id="key" role="switch" aria-checked="false" aria-label="Arm key">
+              <svg viewBox="-4 -6 80 82" aria-hidden="true">
+                <circle cx="36" cy="36" r="33" class="ks-ring" />
+                <circle cx="36" cy="36" r="24" class="ks-face" />
+                <g class="ks-key"><rect x="32.5" y="14" width="7" height="44" rx="2" /><circle cx="36" cy="36" r="6" /></g>
+                <text x="8" y="2" class="ks-label" text-anchor="middle">OFF</text>
+                <text x="64" y="2" class="ks-label" text-anchor="middle">ON</text>
+              </svg>
+              <span class="bench-label">Arm key <b id="key-text">off</b></span>
+            </button>
+            <div class="bench-item">
+              <span class="bench-label">Igniter <b id="ign-text">connected</b></span>
+              <button type="button" class="btn small" id="igniter">Connect fresh igniter</button>
+            </div>
+            <div class="bench-item">
+              <span class="bench-label">Motor <b id="motor-text">loaded</b></span>
+              <button type="button" class="btn small" id="reload">Reload motor</button>
+            </div>
+            <div class="bench-item">
+              <span class="bench-label">Thermocouple <b id="tc-text">plugged in</b></span>
+              <button type="button" class="btn small" id="tc">Unplug</button>
+            </div>
+            <p class="bench-msg" id="bench-msg" role="status"></p>
+          </div>
+          <div class="connect" id="connect" hidden>
+            <form id="bridge-form" class="connect-row">
+              <label for="bridge-url">Bridge address</label>
+              <input id="bridge-url" name="bridge" value="ws://localhost:8765" spellcheck="false" autocomplete="off" />
+              <button class="btn small" type="submit">Connect</button>
+            </form>
+            <p class="hint">Run <code>hotfire serve</code> (or <code>hotfire serve --sim</code>) on the computer with the stand.</p>
+            <div class="connect-row serial-row">
+              <button class="btn small" type="button" id="serial-connect">Choose the board's USB port</button>
+              <span class="hint" id="serial-note">Web Serial works in Chrome and Edge on desktop.</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel report" aria-labelledby="report-title">
+          <header class="panel-head">
+            <h2 id="report-title">Last burn</h2>
+            <span class="panel-meta">NFPA 1125 reduction · 5 % of peak</span>
+          </header>
+          <div class="report-empty" id="report-empty">No burn yet. Fire the motor and the reduced data appears here.</div>
+          <div class="report-body" id="report-body" hidden>
+            <div class="designation"><span id="rep-desig">H127</span><small id="rep-class">7 % into H</small></div>
+            <dl class="facts">
+              <div><dt>Total impulse</dt><dd id="rep-impulse"></dd></div>
+              <div><dt>Average thrust</dt><dd id="rep-avg"></dd></div>
+              <div><dt>Peak thrust</dt><dd id="rep-peak"></dd></div>
+              <div><dt>Burn time</dt><dd id="rep-burn"></dd></div>
+              <div><dt>Specific impulse</dt><dd id="rep-isp"></dd></div>
+              <div><dt>Ignition delay</dt><dd id="rep-delay"></dd></div>
+            </dl>
+          </div>
+        </section>
+
+        <section class="panel log" aria-labelledby="log-title">
+          <header class="panel-head">
+            <h2 id="log-title">Event log</h2>
+            <span class="panel-meta">board time</span>
+          </header>
+          <ol class="events" id="events" aria-live="polite"></ol>
+        </section>
+      </div>
+    </main>
+
+    <div class="abort-bar"><button type="button" class="btn abort" id="abort-mobile">Abort</button></div>
+
+    <footer class="foot">
+      <span>Hotfire · ESP32 test-stand DAQ · MIT</span>
+      <span>Motor model: KNSB 38 mm 2-grain BATES, from the Python ballistics model</span>
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

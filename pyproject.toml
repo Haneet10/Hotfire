@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hotfire"
-version = "0.2.0"
+version = "0.3.0"
 description = "Rocket-motor test-stand DAQ: ESP32 firmware, serial ingest, burn analysis and a hardware-free simulator"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Haneet Singh" }]
-dependencies = ["numpy>=2.0"]
+dependencies = ["numpy>=2.0", "websockets>=13"]
 classifiers = [
   "Programming Language :: Python :: 3",
   "Topic :: Scientific/Engineering",

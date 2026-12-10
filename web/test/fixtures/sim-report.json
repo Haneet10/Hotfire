@@ -1,0 +1,14 @@
+{
+  "designation": "H127",
+  "total_impulse": 171.08573457085302,
+  "burn_time": 1.345602005984368,
+  "average_thrust": 127.14438133264832,
+  "peak_thrust": 137.54974430497444,
+  "t_start": 6.2135339425596605,
+  "t_end": 7.559135948544029,
+  "baseline": -0.00046490004649000463,
+  "ignition_delay": 0.21353394255966052,
+  "peak_temp": 73.0,
+  "specific_impulse": 114.08600277522075,
+  "class_percent": 6.928584106783138
+}

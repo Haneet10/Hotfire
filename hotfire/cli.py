@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +13,7 @@ import numpy as np
 from . import __version__
 from .analysis import BurnReport, analyze
 from .ballistics import G0, PRESETS, BurnResult, Motor, simulate_burn
+from .bench import Bench, LiveSimLink
 from .capture import TestRecord, load, write_csv
 from .interlock import State
 from .link import BAUD, Link, PortInfo, SerialLink, SimLink, auto_port, list_ports
@@ -309,10 +310,27 @@ def cmd_record(args: argparse.Namespace) -> int:
 def cmd_calibrate(args: argparse.Namespace) -> int:
     from .calibration import run_wizard
 
-    link, _ = _open_link(args)
+    ask: Callable[[str], str] = input
+    link: Link
+    if args.sim:
+        # The interactive simulated stand: "hanging the mass" puts it on the virtual plate.
+        live = LiveSimLink(Bench(motor=_motor(args)))
+        link = live
+        steps = iter([0.0, args.mass * G0, None])
+
+        def sim_ask(prompt: str) -> str:
+            load = next(steps, None)
+            if load is not None:
+                live.bench.set_load(load)
+            return input(prompt)
+
+        ask = sim_ask
+
+    else:
+        link, _ = _open_link(args)
     print(f"\n  {accent('HOTFIRE')}  load-cell calibration on {link.name}\n")
     try:
-        cal = run_wizard(link, args.mass, seconds=args.seconds)
+        cal = run_wizard(link, args.mass, seconds=args.seconds, ask=ask)
     except RuntimeError as exc:
         print(f"hotfire: error: {exc}", file=sys.stderr)
         return 2
@@ -320,6 +338,46 @@ def cmd_calibrate(args: argparse.Namespace) -> int:
         link.close()
     print()
     return 0 if cal is not None else 1
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    import asyncio
+
+    from .serve import DASHBOARD_URL, Bridge, run_bridge
+
+    link: Link
+    if args.sim:
+        link = LiveSimLink(Bench(motor=_motor(args), seed=args.seed))
+        kind = "simulator"
+    else:
+        link, _ = _open_link(args)
+        kind = "serial"
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        print(
+            f"  {accent('warning')}: listening on {args.host}; anyone who can reach this "
+            "machine can watch, and the controller can fire. Use only on a closed range network."
+        )
+
+    def log(msg: str) -> None:
+        print(f"  {dim(msg)}", flush=True)
+
+    bridge = Bridge(link, kind=kind, allow_origins=args.allow_origin, on_log=log)
+    shown = "localhost" if args.host in ("127.0.0.1", "::1") else args.host
+    url = f"ws://{shown}:{args.ws_port}"
+
+    def ready(_: object) -> None:
+        print(f"\n  {accent('HOTFIRE')}  bridge for {link.name}")
+        print(f"  {dim('listening')}  {bold(url)}")
+        print(f"  {dim('dashboard')}  {DASHBOARD_URL}?bridge={url}")
+        print(
+            f"  {dim('Ctrl+C stops. The board disarms by itself if the dashboard goes quiet.')}\n"
+        )
+
+    try:
+        asyncio.run(run_bridge(bridge, args.host, args.ws_port, ready))
+    except KeyboardInterrupt:
+        print()
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -388,7 +446,25 @@ def build_parser() -> argparse.ArgumentParser:
     port_args(sp)
     sp.add_argument("--mass", type=float, required=True, metavar="KG", help="reference mass (kg)")
     sp.add_argument("--seconds", type=float, default=3.0, help="averaging time per point")
-    sp.set_defaults(func=cmd_calibrate, sim=False)
+    sp.add_argument("--sim", action="store_true", help="calibrate the interactive simulated stand")
+    motor_args(sp)
+    sp.set_defaults(func=cmd_calibrate)
+
+    sp = sub.add_parser("serve", help="WebSocket bridge from the stand (or --sim) to the dashboard")
+    port_args(sp)
+    sp.add_argument("--sim", action="store_true", help="serve the interactive simulated stand")
+    motor_args(sp)
+    sp.add_argument("--seed", type=int, default=7, help="simulator noise seed")
+    sp.add_argument("--ws-port", type=int, default=8765, help="WebSocket port (default 8765)")
+    sp.add_argument("--host", default="127.0.0.1", help="listen address (default loopback only)")
+    sp.add_argument(
+        "--allow-origin",
+        action="append",
+        default=[],
+        metavar="URL",
+        help="also accept browsers from this origin (repeatable)",
+    )
+    sp.set_defaults(func=cmd_serve)
     return p
 
 

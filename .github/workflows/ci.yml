@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   python:
     name: Python ${{ matrix.python }}
@@ -39,6 +43,7 @@ jobs:
           hotfire decode run.bin -o decoded.csv
           hotfire analyze decoded.csv --prop-mass 153
           hotfire record --sim --speed 0 --out sessions --name ci
+          printf '\n\ny\n' | hotfire calibrate --sim --mass 2 --seconds 1
           test -f sessions/*_ci/session.json
           test "$(grep -c -v '^#' decoded.csv)" -gt 1000
 
@@ -72,3 +77,43 @@ jobs:
         run: pio run -d firmware
       - name: Size
         run: pio run -d firmware -t size | tail -n 4
+
+  dashboard:
+    name: Dashboard (web)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Type-check, golden vectors, stand and analysis tests
+        run: npm run typecheck && npm test
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          path: web/dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [python, firmware-core, dashboard]
+    runs-on: ubuntu-latest
+    # Pages must be switched on once in the repo settings (Source: GitHub Actions);
+    # until then this job reports the problem without failing the build.
+    continue-on-error: true
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
