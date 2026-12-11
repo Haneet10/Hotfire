@@ -3,6 +3,7 @@
 // that turns them into calibrated channels, interlock state, events and burn reports.
 
 import { analyze, type BurnReport } from './analysis';
+import type { Capture } from './capture';
 import { Reason, State } from './interlock';
 import { Flag, StreamDecoder, Unwrapper, type Frame, type Hello } from './protocol';
 
@@ -56,6 +57,8 @@ export class Telemetry {
   impulse = 0;
   fireT: number | null = null;
   report: BurnReport | null = null;
+  /** The samples and events of the last reduced burn, for the report view. */
+  lastBurn: Capture | null = null;
   reportError: string | null = null;
   decodeErrors = 0;
   dropped = 0;
@@ -182,6 +185,20 @@ export class Telemetry {
       f.push(this.ring.thrust[i]);
       temp.push(this.ring.temp[i]);
     }
+    const fireT = this.fireT;
+    this.lastBurn = {
+      name: `live-fire-${new Date().toTimeString().slice(0, 5).replace(':', '')}`,
+      origin: 'live',
+      t,
+      thrust: f,
+      temp,
+      events: this.events.filter((e) => e.t >= fireT - 12),
+      hello: this.hello,
+      fireTime: fireT,
+      decodeErrors: this.decodeErrors,
+      dropped: this.dropped,
+      calibrated: this.hello !== null,
+    };
     try {
       this.report = analyze({ t, thrust: f, temp, fireTime: this.fireT }, this.propellantMassKg);
       this.reportError = null;

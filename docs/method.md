@@ -63,6 +63,38 @@ erosion or slag, choked-flow mass flow assumed even near ambient pressure
 during the last milliseconds of tail-off. Fine for a realistic test-stand
 signal; not a replacement for openMotor when designing a motor.
 
+## Post-fire report (`hotfire/report.py`, `web/src/report.ts`)
+
+**Measured vs model.** The model curve is put on the record's clock by matching
+its own 5 %-of-peak rise to the measured one, then shifted by up to ±40 ms in
+1 ms steps to the least-squares best fit over the burn window. The shift absorbs
+the load cell's lag (the HX711 at 80 SPS and the stand's own dynamics). Reported:
+measured/model ratios of total impulse, average and peak thrust and burn time
+(each side reduced with the same NFPA 1125 rules), and the rms deviation over
+the burn window as a fraction of the model's average thrust.
+
+**RASP `.eng` export.** Header `name diameter_mm length_mm delays prop_kg
+total_kg manufacturer`, then `time thrust` pairs; the curve starts implicitly at
+(0, 0) and must end on a zero-thrust point (thrustcurve.org format notes). Time
+zero is the 5 % rise; the samples inside the window are kept with the baseline
+removed and the curve closes on `(burn time, 0)`. Delays are `P` (plugged): a
+static-test motor has no ejection charge. The curve is thinned to at most 32
+points with Ramer-Douglas-Peucker on unit-scaled time and thrust, bisecting the
+tolerance to the smallest one that fits. Case size and hardware mass come from
+the motor preset (a nominal 38 mm case for the demo motor).
+
+**Checks** (`tests/test_report.py`, `web/test/report.test.ts`):
+
+* the model fed back as a record scores impulse ratio 1 within 0.2 % and < 1 % rms;
+* a motor at 90 % thrust gives impulse and peak ratios of 0.90 and ~10 % rms;
+* a first-order 10 ms low-pass on the record is absorbed as a 3–12 ms shift;
+* RDP keeps only the end points of a line and the apex of a triangle;
+* a hand-made trapezoid `.eng` integrates to exactly 90 N·s, bad files are rejected
+  with a reason (short header, times not increasing, no zero end point);
+* the 32-point export of the simulated H127 keeps total impulse within 1 % of the
+  full record and round-trips through the parser;
+* the browser's comparison matches Python to 1e-9, and its `.eng` file is byte-identical.
+
 ## Sensor models (`hotfire/simulate.py`)
 
 * Load cell: 1 kN, 2 mV/V, HX711 at gain 128 → ≈ 4 300 counts/N; 40 counts
@@ -79,4 +111,7 @@ signal; not a replacement for openMotor when designing a motor.
 * R. Nakka, "KNSB propellant" and "Burn rate of KN-sorbitol", nakka-rocketry.net.
 * NFPA 1125, *Code for the Manufacture of Model Rocket and High Power Rocket Motors*.
 * NACA Report 1135, *Equations, Tables, and Charts for Compressible Flow*, 1953.
+* thrustcurve.org, *RASP engine file format* (the `.eng` header and data rules).
+* U. Ramer, "An iterative procedure for the polygonal approximation of plane curves", CGIP, 1972;
+  D. Douglas, T. Peucker, *The Canadian Cartographer*, 1973.
 * S. Cheshire, M. Baker, "Consistent Overhead Byte Stuffing", IEEE/ACM ToN, 1999.

@@ -10,5 +10,17 @@
   "ignition_delay": 0.21353394255966052,
   "peak_temp": 73.0,
   "specific_impulse": 114.08600277522075,
-  "class_percent": 6.928584106783138
+  "class_percent": 6.928584106783138,
+  "compare": {
+    "shift": 6.219949152228695,
+    "lag": 0.007,
+    "impulse_ratio": 1.0015294337948566,
+    "peak_ratio": 1.01893982876871,
+    "burn_time_ratio": 1.0061220908836446,
+    "average_ratio": 0.9954352884899345,
+    "nrmse": 0.012191293748553683,
+    "predicted_impulse": 170.82446985367034,
+    "predicted_burn_time": 1.33741423449173,
+    "points": 167
+  }
 }

@@ -23,7 +23,10 @@
     <header class="top">
       <div class="brand">
         <span class="wordmark">HOTFIRE</span>
-        <span class="tagline">static-fire console</span>
+        <nav class="views" aria-label="Views">
+          <a href="#console" data-view="console" aria-current="page">Console</a>
+          <a href="#report" data-view="report">Report<span class="views-dot" id="views-dot" hidden aria-hidden="true"></span></a>
+        </nav>
       </div>
       <div class="source" role="radiogroup" aria-label="Data source">
         <button type="button" role="radio" aria-checked="true" data-source="sim">Simulated stand</button>
@@ -183,6 +186,7 @@
               <div><dt>Specific impulse</dt><dd id="rep-isp"></dd></div>
               <div><dt>Ignition delay</dt><dd id="rep-delay"></dd></div>
             </dl>
+            <a class="report-open" href="#report" id="rep-open">Open the full report <span aria-hidden="true">→</span></a>
           </div>
         </section>
 
@@ -193,6 +197,54 @@
           </header>
           <ol class="events" id="events" aria-live="polite"></ol>
         </section>
+      </div>
+    </main>
+
+    <main id="report" class="report-view" hidden aria-labelledby="rv-title">
+      <div class="rv-bar">
+        <div class="rv-head">
+          <h1 id="rv-title">Post-fire report</h1>
+          <p id="rv-sub">Reduce a static fire to a data sheet: thrust curve, motor class, the ballistics model laid over the measurement, and a thrust curve for OpenRocket.</p>
+        </div>
+        <div class="rv-actions">
+          <div class="rv-group" role="group" aria-label="Load a capture">
+            <button type="button" class="btn small" id="rv-last" disabled>Last burn</button>
+            <label class="btn small" for="rv-file">Open capture…</label>
+            <input type="file" id="rv-file" class="visually-hidden" accept=".bin,.csv" />
+            <button type="button" class="btn small" id="rv-sample">Sample</button>
+          </div>
+          <div class="rv-group" role="group" aria-label="Export">
+            <button type="button" class="btn small" id="rv-eng" disabled title="RASP thrust curve for OpenRocket and RockSim">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8m-3.5-3.5L8 10l3.5-3.5M3 13h10" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>.eng
+            </button>
+            <button type="button" class="btn small" id="rv-csv" disabled>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8m-3.5-3.5L8 10l3.5-3.5M3 13h10" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>CSV
+            </button>
+            <button type="button" class="btn small" id="rv-print" disabled>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6V2h7v4M4.5 11.5H2.5v-5h11v5h-2M4.5 9.5h7V14h-7z" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>Print
+            </button>
+          </div>
+        </div>
+      </div>
+      <p class="rv-error" id="rv-error" role="alert" hidden></p>
+      <div class="rv-desk" id="rv-desk">
+        <div class="rv-empty" id="rv-empty">
+          <svg class="rv-empty-art" viewBox="0 0 220 150" aria-hidden="true">
+            <rect x="34" y="8" width="152" height="134" class="ea-sheet" />
+            <path d="M48 26h60M48 34h36" class="ea-rule" />
+            <path d="M48 112h124M48 50v62" class="ea-axis" />
+            <path d="M48 112 L60 112 L64 66 L70 62 L100 58 L130 56 L150 60 L154 112 L172 112" class="ea-trace" />
+            <path d="M48 112 L60 112 L64 70 L100 61 L150 63 L156 112 L172 112" class="ea-model" />
+            <path d="M48 124h50M48 131h80" class="ea-rule" />
+          </svg>
+          <h2>Drop a capture here</h2>
+          <p>A raw <code>.bin</code> from <code>hotfire record</code>, or a <code>.csv</code> from <code>hotfire decode</code>. Files stay in your browser.</p>
+          <div class="rv-empty-actions">
+            <button type="button" class="btn primary" id="rv-sample-big">Open the sample H127 fire</button>
+            <a class="btn quiet" href="#console" id="rv-to-console">Fire the simulated motor</a>
+          </div>
+        </div>
+        <article class="sheet" id="sheet" hidden aria-label="Static-fire report sheet"></article>
       </div>
     </main>
 

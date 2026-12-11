@@ -18,6 +18,7 @@ from .capture import TestRecord, load, write_csv
 from .interlock import State
 from .link import BAUD, Link, PortInfo, SerialLink, SimLink, auto_port, list_ports
 from .record import LiveStatus, record
+from .report import MAX_POINTS, Comparison, Prediction, compare, eng_from_record
 from .simulate import HostScript, SimulatedStand
 
 BLOCKS = " ▁▂▃▄▅▆▇█"
@@ -191,6 +192,66 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     mass = args.prop_mass / 1000.0 if args.prop_mass else None
     rep = analyze(record, propellant_mass=mass, threshold=args.threshold / 100.0)
     print_report(rep, record, path.name)
+    return 0
+
+
+def print_comparison(cmp: Comparison, motor: Motor) -> None:
+    p = cmp.prediction
+    print(f"  {dim('Measured vs predicted')}  {dim(motor.name)}")
+
+    def line(label: str, meas: float, pred: float, unit: str, digits: int = 1) -> None:
+        delta = 100.0 * (meas / pred - 1.0)
+        print(
+            f"  {label:<18}{bold(f'{meas:.{digits}f}'):>10}  {dim('vs')} "
+            f"{pred:>8.{digits}f} {unit:<4}"
+            f"{accent(f'{delta:+6.1f} %') if abs(delta) >= 5 else dim(f'{delta:+6.1f} %')}"
+        )
+
+    rep_i = p.total_impulse * cmp.impulse_ratio
+    line("Total impulse", rep_i, p.total_impulse, "N·s")
+    line("Average thrust", p.average_thrust * cmp.average_ratio, p.average_thrust, "N")
+    line("Peak thrust", p.peak_thrust * cmp.peak_ratio, p.peak_thrust, "N")
+    line("Burn time", p.burn_time * cmp.burn_time_ratio, p.burn_time, "s", 3)
+    print(
+        _row(
+            "Curve deviation",
+            f"{100 * cmp.nrmse:.1f} %",
+            f"rms of average thrust, model shifted {cmp.lag * 1000:+.0f} ms to fit",
+        )
+    )
+    print()
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    path = Path(args.file)
+    record = load(path)
+    motor = None if args.no_model else _motor(args)
+    if args.prop_mass:
+        mass: float | None = args.prop_mass / 1000.0
+    else:
+        mass = motor.propellant_mass if motor else None
+    rep = analyze(record, propellant_mass=mass)
+    print_report(rep, record, path.name)
+    if motor is not None:
+        burn = simulate_burn(motor)
+        print_comparison(compare(record, rep, Prediction.from_curve(burn.t, burn.thrust)), motor)
+    eng = eng_from_record(
+        record,
+        rep,
+        motor=motor,
+        propellant_kg=mass,
+        name=args.name,
+        max_points=args.points,
+        source=path.name,
+    )
+    out = Path(args.eng) if args.eng else path.with_suffix(".eng")
+    out.write_text(eng.text())
+    err = 100.0 * (eng.total_impulse / rep.total_impulse - 1.0)
+    print(
+        f"  {dim('wrote')} {out}  {eng.name}, {len(eng.t)} points, "
+        f"{eng.total_impulse:.1f} N·s ({err:+.2f} % vs the full record)"
+    )
+    print(f"  {dim('load it in OpenRocket: Preferences > Thrust curves, add the folder')}\n")
     return 0
 
 
@@ -421,6 +482,27 @@ def build_parser() -> argparse.ArgumentParser:
         help="burn threshold, %% of peak (default 5)",
     )
     sp.set_defaults(func=cmd_analyze)
+
+    sp = sub.add_parser(
+        "report", help="post-fire report: measured vs model, and a RASP .eng thrust curve"
+    )
+    sp.add_argument("file", help=".bin raw capture or .csv export")
+    motor_args(sp)
+    sp.add_argument(
+        "--no-model", action="store_true", help="skip the comparison (motor is not a preset)"
+    )
+    sp.add_argument(
+        "--prop-mass", type=float, metavar="G", help="propellant mass in grams (default: model's)"
+    )
+    sp.add_argument("--eng", metavar="PATH", help="where to write the .eng (default: next to FILE)")
+    sp.add_argument("--name", help="motor name in the .eng (default Hotfire-<designation>)")
+    sp.add_argument(
+        "--points",
+        type=int,
+        default=MAX_POINTS,
+        help=f"most curve points in the .eng (default {MAX_POINTS})",
+    )
+    sp.set_defaults(func=cmd_report)
 
     def port_args(sp: argparse.ArgumentParser) -> None:
         sp.add_argument("--port", help="serial port (default: auto-detect the ESP32)")

@@ -3,7 +3,8 @@
 The dashboard runs its own port of the stand in TypeScript, but it must not
 grow its own physics. So the motor's thrust and pressure curves, the sensor
 constants and the interlock timers are exported from here, and a scripted
-capture plus the Python analysis of it become a fixture the web tests check
+capture plus the Python analysis, model comparison and ``.eng`` export of it
+become a fixture the web tests check
 their decoder and analysis against::
 
     python -m hotfire.webdata        # rewrite web/src/data/ and web/test/fixtures/
@@ -23,12 +24,15 @@ from .analysis import analyze
 from .ballistics import knsb_38mm_2grain, simulate_burn
 from .capture import from_wire
 from .interlock import Config
+from .report import Prediction, compare, eng_from_record
 from .simulate import SensorConfig, SimulatedStand
 
 ROOT = Path(__file__).resolve().parent.parent
 MOTOR_JSON = ROOT / "web" / "src" / "data" / "stand.json"
 FIXTURE_BIN = ROOT / "web" / "test" / "fixtures" / "sim.bin"
 FIXTURE_REPORT = ROOT / "web" / "test" / "fixtures" / "sim-report.json"
+FIXTURE_ENG = ROOT / "web" / "test" / "fixtures" / "sim.eng"
+SAMPLE_BIN = ROOT / "web" / "public" / "samples" / "h127-simulated.bin"
 DT = 1e-3  #: resampling step of the exported curves, s
 
 
@@ -48,6 +52,9 @@ def stand_json() -> str:
             "thrust_n": [round(float(x), 3) for x in thrust],
             "pressure_mpa": [round(float(x), 4) for x in pressure],
             "total_impulse_ns": round(burn.total_impulse, 3),
+            "case_od_mm": round(motor.case_od * 1e3, 3),
+            "case_length_mm": round(motor.case_length * 1e3, 3),
+            "hardware_mass_kg": round(motor.hardware_mass, 6),
         },
         "sensors": asdict(SensorConfig()),
         "interlock": asdict(Config()),
@@ -55,10 +62,21 @@ def stand_json() -> str:
     return json.dumps(data, separators=(",", ":")) + "\n"
 
 
-def fixture() -> tuple[bytes, str]:
-    """The default scripted fire as raw serial bytes, and Python's report on it."""
+def exported_prediction() -> Prediction:
+    """The model curve exactly as the browser sees it (1 ms grid, rounded)."""
+    m = json.loads(stand_json())["motor"]
+    f = np.array(m["thrust_n"], dtype=float)
+    return Prediction.from_curve(np.arange(len(f)) * m["dt_s"], f)
+
+
+def fixture() -> tuple[bytes, str, str]:
+    """The default scripted fire as raw serial bytes, Python's report and .eng on it."""
     wire, _ = SimulatedStand().run()
-    rep = analyze(from_wire(wire), propellant_mass=knsb_38mm_2grain().propellant_mass)
+    motor = knsb_38mm_2grain()
+    record = from_wire(wire)
+    rep = analyze(record, propellant_mass=motor.propellant_mass)
+    cmp = compare(record, rep, exported_prediction())
+    eng = eng_from_record(record, rep, motor=motor, source="h127-simulated.bin")
     report = {
         "designation": rep.designation,
         "total_impulse": rep.total_impulse,
@@ -72,18 +90,33 @@ def fixture() -> tuple[bytes, str]:
         "peak_temp": rep.peak_temp,
         "specific_impulse": rep.specific_impulse,
         "class_percent": rep.motor_class.percent,
+        "compare": {
+            "shift": cmp.shift,
+            "lag": cmp.lag,
+            "impulse_ratio": cmp.impulse_ratio,
+            "peak_ratio": cmp.peak_ratio,
+            "burn_time_ratio": cmp.burn_time_ratio,
+            "average_ratio": cmp.average_ratio,
+            "nrmse": cmp.nrmse,
+            "predicted_impulse": cmp.prediction.total_impulse,
+            "predicted_burn_time": cmp.prediction.burn_time,
+            "points": len(cmp.t),
+        },
     }
-    return wire, json.dumps(report, indent=2) + "\n"
+    return wire, json.dumps(report, indent=2) + "\n", eng.text()
 
 
 def main() -> None:
     MOTOR_JSON.parent.mkdir(parents=True, exist_ok=True)
     FIXTURE_BIN.parent.mkdir(parents=True, exist_ok=True)
+    SAMPLE_BIN.parent.mkdir(parents=True, exist_ok=True)
     MOTOR_JSON.write_text(stand_json())
-    wire, report = fixture()
+    wire, report, eng = fixture()
     FIXTURE_BIN.write_bytes(wire)
+    SAMPLE_BIN.write_bytes(wire)  # what "Open the sample capture" loads on the site
     FIXTURE_REPORT.write_text(report)
-    for p in (MOTOR_JSON, FIXTURE_BIN, FIXTURE_REPORT):
+    FIXTURE_ENG.write_text(eng)
+    for p in (MOTOR_JSON, FIXTURE_BIN, SAMPLE_BIN, FIXTURE_REPORT, FIXTURE_ENG):
         print(f"wrote {p.relative_to(ROOT)} ({p.stat().st_size:,} bytes)")
 
 

@@ -8,6 +8,8 @@ def test_stand_json_is_current() -> None:
 
 
 def test_fixture_is_current() -> None:
-    wire, report = webdata.fixture()
+    wire, report, eng = webdata.fixture()
     assert webdata.FIXTURE_BIN.read_bytes() == wire
+    assert webdata.SAMPLE_BIN.read_bytes() == wire
     assert webdata.FIXTURE_REPORT.read_text() == report
+    assert webdata.FIXTURE_ENG.read_text() == eng

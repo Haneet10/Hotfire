@@ -5,10 +5,13 @@ import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import './styles.css';
 
+import { fromFile, fromWire, toCsv, type Capture } from './capture';
 import { StripChart } from './chart';
 import { Cmd, REASON_TEXT, State } from './interlock';
 import { encode, Flag } from './protocol';
 import { BridgeSource, SerialSource, serialSupported, SimSource, type Kind, type Source } from './sources';
+import { buildReport, engText, prediction, type FullReport } from './report';
+import { drawFigures, renderSheet } from './sheet';
 import { MOTOR } from './stand';
 import { Telemetry, type LogEvent } from './telemetry';
 
@@ -419,6 +422,174 @@ tel.onReport(() => {
   $('report-body').classList.add('fresh');
 });
 
+// ------------------------------------------------------------------ views
+
+type View = 'console' | 'report';
+let view: View = 'console';
+
+function showView(next: View, focus = false): void {
+  if (next === view && !focus) return;
+  view = next;
+  document.body.dataset.view = next;
+  const on = $(next);
+  const off = $(next === 'report' ? 'console' : 'report');
+  off.hidden = true;
+  on.hidden = false;
+  on.classList.remove('entering');
+  if (!reduced) {
+    void on.offsetWidth;
+    on.classList.add('entering');
+  }
+  document.querySelectorAll<HTMLAnchorElement>('.views a').forEach((a) => {
+    if (a.dataset.view === next) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+  if (next === 'report') {
+    $('views-dot').hidden = true;
+    if (!current && tel.lastBurn) openCapture(tel.lastBurn);
+    else if (current) requestAnimationFrame(() => drawFigures($('sheet'), current!));
+  }
+  window.scrollTo({ top: 0 });
+  if (focus) $(next === 'report' ? 'rv-title' : 'intro-title').focus({ preventScroll: true });
+}
+
+function route(): void {
+  showView(location.hash === '#report' ? 'report' : 'console', true);
+}
+window.addEventListener('hashchange', route);
+
+// The console is a safety device: if the stand leaves SAFE while the report is open,
+// bring the operator back to the interlock and the abort button.
+tel.onEvent((e) => {
+  if (view === 'report' && e.to !== State.SAFE && e.to !== State.LOCKOUT && e.from !== e.to) location.hash = '#console';
+});
+
+// ------------------------------------------------------------------ report view
+
+const model = {
+  pred: prediction(MOTOR.thrust_n, MOTOR.dt_s),
+  propellantKg: MOTOR.propellant_mass_kg,
+  caseInfo: { odMm: MOTOR.case_od_mm, lengthMm: MOTOR.case_length_mm, hardwareKg: MOTOR.hardware_mass_kg },
+};
+let current: FullReport | null = null;
+
+function rvError(msg: string | null): void {
+  $('rv-error').hidden = !msg;
+  $('rv-error').textContent = msg ?? '';
+}
+
+function openCapture(c: Capture, date = new Date()): void {
+  let rep: FullReport;
+  try {
+    rep = buildReport(c, model);
+  } catch (err) {
+    const m = (err as Error).message;
+    rvError(m.startsWith('no burn') ? `${c.name}: no burn in this record. The thrust never rose clear of the noise floor.` : `${c.name}: ${m}`);
+    return;
+  }
+  rvError(null);
+  current = rep;
+  $('rv-empty').hidden = true;
+  const sheet = $('sheet');
+  sheet.hidden = false;
+  renderSheet(sheet, rep, { motorName: rep.comparison ? MOTOR.name : null, version: `v${__VERSION__}`, date });
+  sheet.classList.remove('arrive');
+  if (!reduced) {
+    void sheet.offsetWidth;
+    sheet.classList.add('arrive');
+  }
+  for (const id of ['rv-eng', 'rv-csv', 'rv-print']) $<HTMLButtonElement>(id).disabled = false;
+  $('rv-sub').textContent = `${rep.burn.designation} from ${c.name}. Download the thrust curve for OpenRocket, or print the sheet.`;
+}
+
+async function openFile(file: File): Promise<void> {
+  if (file.size > 64 * 1024 * 1024) {
+    rvError(`${file.name} is ${(file.size / 1048576).toFixed(0)} MB, more than a static fire. Is it the right file?`);
+    return;
+  }
+  try {
+    openCapture(fromFile(new Uint8Array(await file.arrayBuffer()), file.name), new Date(file.lastModified));
+  } catch (err) {
+    rvError(`${file.name}: ${(err as Error).message}`);
+  }
+}
+
+async function openSample(): Promise<void> {
+  try {
+    const res = await fetch(`${import.meta.env.BASE_URL}samples/h127-simulated.bin`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    openCapture(fromWire(new Uint8Array(await res.arrayBuffer()), 'h127-simulated.bin', 'sample'));
+  } catch (err) {
+    rvError(`Could not load the sample capture (${(err as Error).message}). Fire the simulated motor instead.`);
+  }
+}
+
+function download(name: string, body: string, type: string): void {
+  const url = URL.createObjectURL(new Blob([body], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+const stem = () => (current?.capture.name ?? 'hotfire').replace(/\.(bin|csv)$/i, '');
+
+$('rv-sample').addEventListener('click', () => void openSample());
+$('rv-sample-big').addEventListener('click', () => void openSample());
+$('rv-last').addEventListener('click', () => tel.lastBurn && openCapture(tel.lastBurn));
+$<HTMLInputElement>('rv-file').addEventListener('change', (e) => {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (file) void openFile(file);
+  input.value = '';
+});
+$('rv-eng').addEventListener('click', () => current && download(`${stem()}.eng`, engText(current.eng), 'text/plain'));
+$('rv-csv').addEventListener('click', () => current && download(`${stem()}.csv`, toCsv(current.capture), 'text/csv'));
+$('rv-print').addEventListener('click', () => window.print());
+
+const desk = $('rv-desk');
+desk.addEventListener('dragover', (e) => {
+  if (!e.dataTransfer?.types.includes('Files')) return;
+  e.preventDefault();
+  desk.classList.add('drop');
+});
+desk.addEventListener('dragleave', (e) => {
+  if (e.target === desk || !desk.contains(e.relatedTarget as Node)) desk.classList.remove('drop');
+});
+desk.addEventListener('drop', (e) => {
+  e.preventDefault();
+  desk.classList.remove('drop');
+  const file = e.dataTransfer?.files[0];
+  if (file) void openFile(file);
+});
+
+let resizeTimer = 0;
+let lastWidth = 0;
+new ResizeObserver(() => {
+  const w = $('sheet').clientWidth;
+  if (!current || view !== 'report' || Math.abs(w - lastWidth) < 2) return;
+  lastWidth = w;
+  clearTimeout(resizeTimer);
+  resizeTimer = window.setTimeout(() => drawFigures($('sheet'), current!), 120);
+}).observe($('sheet'));
+// Print at paper width, then back.
+window.addEventListener('beforeprint', () => current && drawFigures($('sheet'), current));
+window.addEventListener('afterprint', () => current && drawFigures($('sheet'), current));
+
+tel.onReport(() => {
+  $<HTMLButtonElement>('rv-last').disabled = !tel.lastBurn || !tel.report;
+  $('rep-open').hidden = !tel.report;
+  if (!tel.report) return;
+  if (view === 'report') {
+    if (!current || current.capture.origin === 'live') openCapture(tel.lastBurn!);
+  } else {
+    $('views-dot').hidden = false;
+    current = null; // the next visit opens the new burn
+  }
+});
+
 // ------------------------------------------------------------------ start
 
 const params = new URLSearchParams(location.search);
@@ -429,3 +600,7 @@ if (bridge) {
 } else {
   void useSource('sim');
 }
+document.body.dataset.view = 'console';
+$('rv-title').tabIndex = -1;
+$('intro-title').tabIndex = -1;
+if (location.hash === '#report') route();

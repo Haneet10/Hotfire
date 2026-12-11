@@ -25,6 +25,7 @@ way to qualify a home-built motor before it flies. Hotfire is the full chain:
 | **Bridge** | `hotfire serve` streams the board (or an interactive simulated stand) to browsers over WebSocket, with one controller at a time, heartbeat ownership and origin checks. |
 | **Dashboard** (`web/`) | Instrument-panel console on GitHub Pages: live thrust and case temperature, interlock lamps, guarded ARM / FIRE, burn report. Runs the stand in the browser, or connects to the bridge or to a board over Web Serial. |
 | **Analysis** | NFPA 1125 burn time, total impulse, class and designation (`H127`), Isp, ignition delay and noise floor. |
+| **Report** | `hotfire report` and the console's Report view: the ballistics model laid over the measured curve, a printable data sheet, and a RASP `.eng` thrust curve for OpenRocket and RockSim. |
 
 ## Quick start
 
@@ -97,6 +98,38 @@ Keyboard: `Esc` aborts from anywhere, `Space`/`Enter` held on *Fire* fires, `T` 
 The console sends the heartbeat the board needs to stay armed, so closing or backgrounding
 the tab disarms the stand within half a second.
 
+### The post-fire report
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/report-dark.png">
+  <img alt="Static-fire report sheet for an H127: designation and impulse-class ladder, six key figures, the measured thrust curve with the ballistics model dashed over it, the residual between them, and the measured-vs-model table" src="assets/report-light.png">
+</picture>
+
+After a burn, *Open the full report* (or the **Report** tab) turns it into a one-page data sheet.
+Drop in any `.bin` or `.csv` capture, or open the sample H127. The sheet shows the designation
+on an impulse-class ladder, the thrust curve with the model dashed over it and the residual
+between them, the interlock sequence and data quality. **.eng** downloads the thrust curve for
+OpenRocket (*Preferences > Thrust curves*, add the folder) or RockSim; **Print** gives the sheet
+alone on paper or PDF. The same report from the command line:
+
+```bash
+hotfire report hotfire-sim.bin      # report + model comparison, writes hotfire-sim.eng next to it
+```
+
+```
+  Measured vs predicted  KNSB 38 mm 2-grain BATES
+  Total impulse          171.1  vs    170.8 N·s   +0.2 %
+  Average thrust         127.1  vs    127.8 N     -0.5 %
+  Peak thrust            137.5  vs    135.0 N     +1.9 %
+  Burn time              1.346  vs    1.337 s     +0.6 %
+  Curve deviation          1.2 %  rms of average thrust, model shifted +7 ms to fit
+
+  wrote hotfire-sim.eng  Hotfire-H127, 32 points, 171.1 N·s (-0.00 % vs the full record)
+```
+
+Use `--no-model` for a motor that is not one of the presets, `--points` to change the curve
+size (default 32, the classic RASP limit) and `--name` for the motor name in the file.
+
 More commands:
 
 ```bash
@@ -117,10 +150,16 @@ from another stand works too: only `t_s` and `thrust_N` are required.
 Built in daily parts; see [docs/roadmap.md](docs/roadmap.md). Done: the protocol,
 interlock, simulator, analysis and CLI; the ESP32 firmware (drivers, 1 kHz stand
 loop, flash calibration); live recording and calibration from the host; the WebSocket bridge and an interactive
-simulated stand; the live dashboard. Next: a post-fire report with RASP export, and a
-hardware guide.
+simulated stand; the live dashboard; the post-fire report with model comparison and RASP
+export. Next: a hardware guide (wiring, bill of materials, range-safety checklist).
 
 ## For engineers
+
+**Post-fire report.** The model is aligned on the 5 % rise and then nudged ±40 ms by least
+squares to absorb load-cell lag; the `.eng` curve is thinned with Ramer-Douglas-Peucker to
+32 points while keeping impulse within 1 %. The browser and Python implementations are
+checked against each other on the same capture, down to a byte-identical `.eng`. Details and
+checks in [docs/method.md](docs/method.md#post-fire-report-hotfirereportpy-websrcreportts).
 
 **Simulated motor.** The thrust curve comes from integrating the chamber mass
 balance, `d(P_c V)/dt = R T0 (ρ_p A_b r − P_c A_t / c*)`, with Saint-Robert burn

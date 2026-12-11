@@ -11,3 +11,4 @@ firmware/build/
 !tests/**/*.bin
 !web/test/fixtures/*.bin
 hotfire-sim.csv
+!web/public/samples/*.bin

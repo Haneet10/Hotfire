@@ -157,6 +157,9 @@ class Motor:
     nozzle: Nozzle
     chamber_d: float  #: m, inner diameter of the casing / liner
     chamber_length: float  #: m
+    case_od: float = 0.038  #: m, outside diameter of the motor case (for .eng export)
+    case_length: float = 0.180  #: m, overall motor length, closures and nozzle included
+    hardware_mass: float = 0.290  #: kg, case, closures and nozzle (no propellant)
 
     @property
     def propellant_mass(self) -> float:
@@ -314,6 +317,10 @@ def knsb_38mm_2grain() -> Motor:
         nozzle=Nozzle(throat_d=0.0060, exit_d=0.014, efficiency=0.85),
         chamber_d=0.0345,
         chamber_length=0.130,
+        # Nominal 38 mm reloadable-style aluminium case: used only for .eng export.
+        case_od=0.038,
+        case_length=0.180,
+        hardware_mass=0.290,
     )
 
 

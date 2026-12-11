@@ -18,6 +18,8 @@ export interface BurnReport {
   burnTime: number;
   averageThrust: number;
   peakThrust: number;
+  /** s from burn start to peak thrust */
+  timeToPeak: number;
   tStart: number;
   tEnd: number;
   baseline: number;
@@ -43,7 +45,7 @@ export function impulseClass(I: number): MotorClass {
 const lerp = (t0: number, f0: number, t1: number, f1: number, level: number): number =>
   f1 === f0 ? t0 : t0 + ((level - f0) * (t1 - t0)) / (f1 - f0);
 
-function interpAt(t: ArrayLike<number>, f: ArrayLike<number>, x: number): number {
+export function interpAt(t: ArrayLike<number>, f: ArrayLike<number>, x: number): number {
   let lo = 0;
   let hi = t.length - 1;
   if (x <= t[0]) return f[0];
@@ -61,6 +63,35 @@ const median = (xs: number[]): number => {
   const m = s.length >> 1;
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
+
+/** Burn window between the threshold crossings around the peak (hotfire.analysis.burn_window). */
+export function burnWindow(t: ArrayLike<number>, f: ArrayLike<number>, threshold = THRESHOLD, peakIndex?: number): { tStart: number; tEnd: number } {
+  const n = t.length;
+  let peakI = peakIndex ?? 0;
+  if (peakIndex === undefined) for (let k = 1; k < n; k++) if (f[k] > f[peakI]) peakI = k;
+  const level = threshold * f[peakI];
+  let i = peakI;
+  while (i > 0 && f[i - 1] >= level) i--;
+  let j = peakI;
+  while (j < n - 1 && f[j + 1] >= level) j++;
+  const tStart = i > 0 ? lerp(t[i - 1], f[i - 1], t[i], f[i], level) : t[0];
+  const tEnd = j < n - 1 ? lerp(t[j], f[j], t[j + 1], f[j + 1], level) : t[n - 1];
+  return { tStart, tEnd };
+}
+
+/** Trapezoid over [tStart, tEnd] with interpolated end points (hotfire.analysis.integrate_window). */
+export function integrateWindow(t: ArrayLike<number>, f: ArrayLike<number>, tStart: number, tEnd: number): number {
+  let impulse = 0;
+  let pt = tStart;
+  let pf = interpAt(t, f, tStart);
+  for (let k = 0; k < t.length; k++) {
+    if (t[k] <= tStart || t[k] >= tEnd) continue;
+    impulse += 0.5 * (pf + f[k]) * (t[k] - pt);
+    pt = t[k];
+    pf = f[k];
+  }
+  return impulse + 0.5 * (pf + interpAt(t, f, tEnd)) * (tEnd - pt);
+}
 
 export interface Series {
   t: ArrayLike<number>;
@@ -90,24 +121,8 @@ export function analyze(s: Series, propellantMassKg: number | null = null, thres
   for (let i = 1; i < n; i++) if (f[i] > f[peakI]) peakI = i;
   const peak = f[peakI];
   if (peak < Math.max(10 * noise, 1e-9)) throw new Error(`no burn found: peak ${peak.toFixed(2)} N is within the noise floor`);
-  const level = threshold * peak;
-  let i = peakI;
-  while (i > 0 && f[i - 1] >= level) i--;
-  let j = peakI;
-  while (j < n - 1 && f[j + 1] >= level) j++;
-  const tStart = i > 0 ? lerp(t[i - 1], f[i - 1], t[i], f[i], level) : t[0];
-  const tEnd = j < n - 1 ? lerp(t[j], f[j], t[j + 1], f[j + 1], level) : t[n - 1];
-  // Trapezoid over [tStart, tEnd] with interpolated end points.
-  let impulse = 0;
-  let pt = tStart;
-  let pf = interpAt(t, f, tStart);
-  for (let k = 0; k < n; k++) {
-    if (t[k] <= tStart || t[k] >= tEnd) continue;
-    impulse += 0.5 * (pf + f[k]) * (t[k] - pt);
-    pt = t[k];
-    pf = f[k];
-  }
-  impulse += 0.5 * (pf + interpAt(t, f, tEnd)) * (tEnd - pt);
+  const { tStart, tEnd } = burnWindow(t, f, threshold, peakI);
+  const impulse = integrateWindow(t, f, tStart, tEnd);
   const burnTime = tEnd - tStart;
   let peakTemp: number | null = null;
   if (s.temp) for (const x of Array.from(s.temp)) if (Number.isFinite(x)) peakTemp = peakTemp === null ? x : Math.max(peakTemp, x);
@@ -118,6 +133,7 @@ export function analyze(s: Series, propellantMassKg: number | null = null, thres
     burnTime,
     averageThrust: avg,
     peakThrust: peak,
+    timeToPeak: t[peakI] - tStart,
     tStart,
     tEnd,
     baseline,
