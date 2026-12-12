@@ -11,6 +11,7 @@ import { Cmd, REASON_TEXT, State } from './interlock';
 import { encode, Flag } from './protocol';
 import { BridgeSource, SerialSource, serialSupported, SimSource, type Kind, type Source } from './sources';
 import { buildReport, engText, prediction, type FullReport } from './report';
+import { initHardware } from './hardware';
 import { drawFigures, renderSheet } from './sheet';
 import { MOTOR } from './stand';
 import { Telemetry, type LogEvent } from './telemetry';
@@ -304,6 +305,8 @@ function render(): void {
   if (s !== lastState) {
     lastState = s;
     stateEl.dataset.state = String(s);
+    $('ab-state').dataset.state = String(s);
+    $('ab-word').textContent = State[s];
     $('state-word').textContent = State[s];
     $('state-note').textContent = STATE_NOTE[s];
     document.querySelectorAll<HTMLElement>('.rail li').forEach((li) => {
@@ -424,16 +427,17 @@ tel.onReport(() => {
 
 // ------------------------------------------------------------------ views
 
-type View = 'console' | 'report';
+type View = 'console' | 'report' | 'hardware';
+const VIEWS: readonly View[] = ['console', 'report', 'hardware'];
+const VIEW_TITLE: Record<View, string> = { console: 'intro-title', report: 'rv-title', hardware: 'hw-title' };
 let view: View = 'console';
 
 function showView(next: View, focus = false): void {
   if (next === view && !focus) return;
   view = next;
   document.body.dataset.view = next;
+  for (const v of VIEWS) if (v !== next) $(v).hidden = true;
   const on = $(next);
-  const off = $(next === 'report' ? 'console' : 'report');
-  off.hidden = true;
   on.hidden = false;
   on.classList.remove('entering');
   if (!reduced) {
@@ -449,19 +453,35 @@ function showView(next: View, focus = false): void {
     if (!current && tel.lastBurn) openCapture(tel.lastBurn);
     else if (current) requestAnimationFrame(() => drawFigures($('sheet'), current!));
   }
+  if (next === 'hardware') initHardware({ peakN: Math.max(...MOTOR.thrust_n), download });
+  document.title = next === 'console' ? 'Hotfire · static-fire console' : next === 'report' ? 'Post-fire report · Hotfire' : 'Build the stand · Hotfire';
   window.scrollTo({ top: 0 });
-  if (focus) $(next === 'report' ? 'rv-title' : 'intro-title').focus({ preventScroll: true });
+  if (focus) $(VIEW_TITLE[next]).focus({ preventScroll: true });
+}
+
+/** `#hardware` and its section anchors (`#hw-…`) belong to the Build view. */
+function viewFor(hash: string): View {
+  if (hash === '#report') return 'report';
+  if (hash === '#hardware' || hash.startsWith('#hw-')) return 'hardware';
+  return 'console';
 }
 
 function route(): void {
-  showView(location.hash === '#report' ? 'report' : 'console', true);
+  const hash = location.hash;
+  const next = viewFor(hash);
+  if (next === view && hash.startsWith('#hw-')) {
+    $(hash.slice(1))?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    return;
+  }
+  showView(next, true);
+  if (hash.startsWith('#hw-')) requestAnimationFrame(() => $(hash.slice(1))?.scrollIntoView({ block: 'start' }));
 }
 window.addEventListener('hashchange', route);
 
 // The console is a safety device: if the stand leaves SAFE while the report is open,
 // bring the operator back to the interlock and the abort button.
 tel.onEvent((e) => {
-  if (view === 'report' && e.to !== State.SAFE && e.to !== State.LOCKOUT && e.from !== e.to) location.hash = '#console';
+  if (view !== 'console' && e.to !== State.SAFE && e.to !== State.LOCKOUT && e.from !== e.to) location.hash = '#console';
 });
 
 // ------------------------------------------------------------------ report view
@@ -592,6 +612,11 @@ tel.onReport(() => {
 
 // ------------------------------------------------------------------ start
 
+// Sticky offsets below the header follow its real height (it wraps on phones).
+new ResizeObserver(([e]) => document.documentElement.style.setProperty('--top-h', `${Math.round(e.borderBoxSize[0].blockSize)}px`)).observe(
+  document.querySelector('.top')!,
+);
+
 const params = new URLSearchParams(location.search);
 const bridge = params.get('bridge');
 if (bridge) {
@@ -601,6 +626,5 @@ if (bridge) {
   void useSource('sim');
 }
 document.body.dataset.view = 'console';
-$('rv-title').tabIndex = -1;
-$('intro-title').tabIndex = -1;
-if (location.hash === '#report') route();
+for (const id of Object.values(VIEW_TITLE)) $(id).tabIndex = -1;
+if (viewFor(location.hash) !== 'console') route();

@@ -26,6 +26,7 @@ way to qualify a home-built motor before it flies. Hotfire is the full chain:
 | **Dashboard** (`web/`) | Instrument-panel console on GitHub Pages: live thrust and case temperature, interlock lamps, guarded ARM / FIRE, burn report. Runs the stand in the browser, or connects to the bridge or to a board over Web Serial. |
 | **Analysis** | NFPA 1125 burn time, total impulse, class and designation (`H127`), Isp, ignition delay and noise floor. |
 | **Report** | `hotfire report` and the console's Report view: the ballistics model laid over the measured curve, a printable data sheet, and a RASP `.eng` thrust curve for OpenRocket and RockSim. |
+| **Hardware** | The console's Build view and [docs/hardware.md](docs/hardware.md): a schematic drawn for the project, bill of materials, load-cell mount, sizing and calibration, and a range-safety checklist. |
 
 ## Quick start
 
@@ -130,6 +131,22 @@ hotfire report hotfire-sim.bin      # report + model comparison, writes hotfire-
 Use `--no-model` for a motor that is not one of the presets, `--points` to change the curve
 size (default 32, the classic RASP limit) and `--name` for the motor name in the file.
 
+### Build the stand
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/build-dark.png">
+  <img alt="The console's Build view: the stand's schematic with the relay-drive net traced from GPIO 26 through R2 to the MOSFET, the isolated 12 V firing loop in orange, and a contents rail for wiring, parts, load cell and range safety" src="assets/build-light.png">
+</picture>
+
+The **Build** tab is the hardware guide: the full schematic (point at a signal and its net
+lights up with its row in the pin table), a bill of materials with the reason for each part,
+the load-cell mount drawn in side elevation, a sizing calculator that turns capacity and
+mV/V into counts per newton, noise floor and margin over the motor's peak, the calibration
+procedure, and a range-safety checklist that stays ticked on your phone at the range and
+prints on its own. The same content, as Markdown, is in [docs/hardware.md](docs/hardware.md);
+its pin table is generated from the same data and a test checks it against the firmware's
+`pins.h`.
+
 More commands:
 
 ```bash
@@ -151,7 +168,8 @@ Built in daily parts; see [docs/roadmap.md](docs/roadmap.md). Done: the protocol
 interlock, simulator, analysis and CLI; the ESP32 firmware (drivers, 1 kHz stand
 loop, flash calibration); live recording and calibration from the host; the WebSocket bridge and an interactive
 simulated stand; the live dashboard; the post-fire report with model comparison and RASP
-export. Next: a hardware guide (wiring, bill of materials, range-safety checklist).
+export; the hardware guide (schematic, parts, load-cell sizing and calibration, range-safety
+checklist). Next: validation against published thrust curves and a release.
 
 ## For engineers
 
@@ -210,6 +228,15 @@ is stale. Motion is deliberately calm: the strip chart glides on a display clock
 new ranges, text refreshes four times a second, nothing blinks, and the countdown is a smooth
 arc with whole-second numerals.
 
+**Hardware.** The firing loop shares no copper with the logic: the relay, a PC817
+opto-isolator and the key's second pole are the only links, and the key's first pole is in
+series with the relay contact, so no software state can fire with the key out. A 4.7 kΩ sense
+branch bypasses both switches and passes about 2.3 mA through the igniter for the continuity
+check. Load-cell sizing uses the HX711's ratiometric full scale (counts/N = 2²⁴ · gain · S /
+F_cap, independent of excitation) and its 90 nV rms input noise; the simulated stand's 4 302
+counts/N and 40-count noise correspond to a 100 kg cell at 1.96 mV/V, and a test holds them
+to that. Details in [docs/hardware.md](docs/hardware.md).
+
 **Bridge.** The bridge forwards the board's bytes untouched, so the dashboard decodes a bridge,
 a USB port and its own simulator with one code path. It never generates heartbeats: if the
 controlling tab freezes, the board's own timeout disarms it. Browser frames must decode to
@@ -234,6 +261,7 @@ python -m hotfire.golden     # regenerate golden vectors after a deliberate prot
 python scripts/render_readme.py   # redraw the README figure from the pipeline
 python -m hotfire.webdata    # re-export motor curves and fixtures for the dashboard
 cd web && npm ci && npm test && npm run dev   # dashboard: tests, then http://localhost:5173
+cd web && npm run wiring     # redraw assets/wiring-*.svg and the tables in docs/hardware.md
 ```
 
 ## Safety
@@ -241,7 +269,9 @@ cd web && npm ci && npm test && npm run dev   # dashboard: tests, then http://lo
 Static fires involve energetic materials. Follow your local laws and a recognised
 safety code (NAR, Tripoli, or your university team's procedures), keep a safe
 distance, and never rely on software alone: the hardware key switch in the
-igniter circuit is mandatory in this design.
+igniter circuit is mandatory in this design. The range-safety checklist in
+[docs/hardware.md](docs/hardware.md#range-safety-checklist) is a starting point for
+your own procedure, not a replacement for it.
 
 ## License
 

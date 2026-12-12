@@ -265,11 +265,11 @@ export function renderSheet(host: HTMLElement, r: FullReport, meta: SheetMeta): 
     }
     <div class="sh-cols">
       <section>
-        <h3>Measured against the model</h3>
+        <h2>Measured against the model</h2>
         ${
           cmp && p
             ? `<table class="sh-table">
-          <thead><tr><th scope="col"></th><th scope="col">Measured</th><th scope="col">Model</th><th scope="col">Δ</th></tr></thead>
+          <thead><tr><th scope="col"><span class="visually-hidden">Quantity</span></th><th scope="col">Measured</th><th scope="col">Model</th><th scope="col">Δ</th></tr></thead>
           <tbody>
             ${row('Total impulse', `${f1(burn.totalImpulse)} N·s`, `${f1(p.totalImpulse)} N·s`, pct(cmp.impulseRatio), deltaWarn(cmp.impulseRatio))}
             ${row('Average thrust', `${f1(burn.averageThrust)} N`, `${f1(p.averageThrust)} N`, pct(cmp.averageRatio), deltaWarn(cmp.averageRatio))}
@@ -282,7 +282,7 @@ export function renderSheet(host: HTMLElement, r: FullReport, meta: SheetMeta): 
         }
       </section>
       <section>
-        <h3>Interlock sequence</h3>
+        <h2>Interlock sequence</h2>
         ${
           events.length
             ? `<ol class="sh-events">${events
@@ -299,7 +299,7 @@ export function renderSheet(host: HTMLElement, r: FullReport, meta: SheetMeta): 
     </div>
     <div class="sh-cols">
       <section>
-        <h3>Record and data quality</h3>
+        <h2>Record and data quality</h2>
         <dl class="sh-kv">
           <div><dt>Record</dt><dd>${esc(c.name)}</dd></div>
           <div><dt>Source</dt><dd>${ORIGIN_TEXT[c.origin]}</dd></div>
@@ -312,7 +312,7 @@ export function renderSheet(host: HTMLElement, r: FullReport, meta: SheetMeta): 
         </dl>
       </section>
       <section>
-        <h3>RASP thrust curve</h3>
+        <h2>RASP thrust curve</h2>
         <pre class="sh-eng" aria-label="Start of the .eng file">${esc(engShown.join('\n'))}</pre>
         <p class="sh-note">${eng.t.length} of ${eng.sourcePoints} points kept (Ramer-Douglas-Peucker), ${f1(engImp)} N·s, ${pct(engImp / burn.totalImpulse)} against the full record. ${eng.diameterMm ? `Case ${eng.diameterMm} × ${eng.lengthMm} mm, ${eng.totalKg.toFixed(3)} kg loaded.` : 'Case size unknown: edit the header before use.'}</p>
       </section>
