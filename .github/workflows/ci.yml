@@ -43,6 +43,7 @@ jobs:
           hotfire decode run.bin -o decoded.csv
           hotfire analyze decoded.csv --prop-mass 153
           hotfire report run.bin --eng run.eng
+          hotfire validate
           grep -q '^Hotfire-H1' run.eng
           hotfire record --sim --speed 0 --out sessions --name ci
           printf '\n\ny\n' | hotfire calibrate --sim --mass 2 --seconds 1

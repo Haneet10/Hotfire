@@ -27,6 +27,7 @@
           <a href="#console" data-view="console" aria-current="page">Console</a>
           <a href="#report" data-view="report">Report<span class="views-dot" id="views-dot" hidden aria-hidden="true"></span></a>
           <a href="#hardware" data-view="hardware">Build</a>
+          <a href="#validation" data-view="validation">Validation</a>
         </nav>
       </div>
       <div class="source" role="radiogroup" aria-label="Data source">
@@ -433,6 +434,100 @@
               </div>
             </div>
             <div class="chk" id="checklist"></div>
+          </section>
+        </div>
+      </div>
+    </main>
+
+
+    <main id="validation" class="hw-view va-view" hidden aria-labelledby="va-title">
+      <div class="rv-bar hw-bar">
+        <div class="rv-head">
+          <h1 id="va-title">Validation</h1>
+          <p>Is a number from this stand worth trusting? Eight certified motors fired through the measurement chain, and the ballistics model set against two measured static fires.</p>
+        </div>
+        <dl class="hw-stats va-stats">
+          <div><dt>Certified motors</dt><dd id="va-n" class="va-wait">8</dd></div>
+          <div><dt>Worst impulse error</dt><dd><span id="va-worst" class="va-wait">0.10</span><small>%</small></dd></div>
+          <div><dt>Model, unseen firing</dt><dd><span id="va-pred" class="va-wait">10</span><small>% thrust</small></dd></div>
+        </dl>
+      </div>
+      <p class="va-status" id="va-status" role="status" hidden>Loading the validation data…</p>
+
+      <div class="hw-layout">
+        <nav class="hw-index" aria-label="Sections">
+          <a href="#va-certified"><span>01</span>Certified motors</a>
+          <a href="#va-model"><span>02</span>Ballistics model</a>
+          <a href="#va-limits"><span>03</span>Limits</a>
+        </nav>
+
+        <div class="hw-body">
+          <section class="hw-sec" id="va-certified" aria-labelledby="va-certified-title">
+            <header class="hw-head">
+              <span class="hw-num">01</span>
+              <h2 id="va-certified-title">Certified motors through the stand</h2>
+              <p>Each motor's published, certified thrust curve is fired through the simulated stand as the true thrust: a load cell sized for it, the HX711 at 80 samples a second with its noise, the wire protocol, the decoder and the same NFPA 1125 reduction as a real test. What comes out is checked against the numbers printed on the motor.</p>
+            </header>
+            <figure class="va-focus-fig">
+              <figcaption>
+                <span><b id="va-focus-title">Certified motor</b> <span class="muted" id="va-focus-meta"></span></span>
+                <span class="va-legend" aria-hidden="true"><i class="lg-cert"></i>certified curve<i class="lg-meas"></i>measured by the stand<i class="lg-win"></i>burn window</span>
+              </figcaption>
+              <div class="va-focus-grid">
+                <div class="va-plot" id="va-focus"></div>
+                <div class="va-readouts" id="va-readouts" aria-live="polite"></div>
+              </div>
+            </figure>
+            <div class="table-scroll">
+              <table class="hw-table va-ledger" id="va-ledger">
+                <caption class="visually-hidden">Certified motors: choose one to plot it</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Motor</th>
+                    <th scope="col" class="wide">Curve</th>
+                    <th scope="col" class="num wide">Cell</th>
+                    <th scope="col" class="num narrow-hide">Label <span class="unit">N·s</span></th>
+                    <th scope="col" class="num">Measured <span class="unit">N·s</span></th>
+                    <th scope="col" class="num">Error</th>
+                    <th scope="col" class="num">Reads</th>
+                    <th scope="col">Result</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <p class="va-foot"><span id="va-pass">8 of 8 within tolerance</span>: impulse within 1 % of the certified curve and 1.5 % of the label, average thrust within 1 % of the curve, burn time within 2 %. Grey label impulses are the curve's own (AeroTech prints only the average thrust). Curves: manufacturers' certification data via thrustcurve.org, as distributed with RocketPy.</p>
+          </section>
+
+          <section class="hw-sec" id="va-model" aria-labelledby="va-model-title">
+            <header class="hw-head">
+              <span class="hw-num">02</span>
+              <h2 id="va-model-title">The ballistics model against measured static fires</h2>
+              <p>Two firings of one O-class motor by the MIT Rocket Team, published with openMotor's test data: four BATES grains of their "Ocean Water" APCP, the second with a smaller nozzle throat that runs the chamber twice as hard. The model takes the published propellant and geometry; its one free number, the combustion (c*) efficiency, is fitted to test 1's specific impulse (<span id="va-eta">0.981</span>). Test 2 is then a prediction.</p>
+            </header>
+            <figure class="va-fig">
+              <figcaption>
+                <span><b>Thrust, model against measurement</b></span>
+                <span class="va-legend" aria-hidden="true"><i class="lg-cal"></i>test 1 model<i class="lg-pred"></i>test 2 model<i class="lg-box"></i>measured average × burn time</span>
+              </figcaption>
+              <div class="va-plot" id="va-fires"></div>
+            </figure>
+            <div id="va-fire-tables" class="va-fire-tables"></div>
+            <p class="va-foot">The prediction misses test 2 by about as much as openMotor does, and in the same direction: both models burn too slowly at test 2's higher pressure (measured burn 7.25 s, both models about 8 s). The likeliest cause is the published burn-rate law, fitted at lower pressure, plus erosive burning along a narrow port that neither model includes.</p>
+          </section>
+
+          <section class="hw-sec" id="va-limits" aria-labelledby="va-limits-title">
+            <header class="hw-head">
+              <span class="hw-num">03</span>
+              <h2 id="va-limits-title">What this does and does not show</h2>
+            </header>
+            <ul class="va-limits">
+              <li><b>Shown:</b> the firmware's sampling, the protocol, the decoder and the reduction lose under 0.1 % of a motor's impulse, from a 2.5 s K1000 to an 8.5 s K260, with a cell sized by the usual two-times rule.</li>
+              <li><b>Shown:</b> the reduction follows the certification rules closely enough to reproduce the designations printed on the motors, to within the makers' rounding.</li>
+              <li><b>Not shown:</b> the real stand's mechanics. A thrust plate's friction, misalignment and ringing add error a simulation cannot; a dead-weight check before each fire (the Build view's calibration step) is what covers them.</li>
+              <li><b>Not shown:</b> that the model can design a motor. It is a lumped chamber with no erosive burning, good to about 10 % once the c* efficiency is known; use openMotor and test firings to design.</li>
+            </ul>
+            <p class="va-foot">The same tables from the command line: <code>hotfire validate</code>. Method, sources and every tolerance: <a href="https://github.com/Haneet10/Hotfire/blob/main/docs/validation.md">docs/validation.md</a>.</p>
           </section>
         </div>
       </div>

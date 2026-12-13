@@ -1,6 +1,7 @@
 /** The Build view: wiring diagram with traced nets, BOM, cell sizing and the range checklist. */
 import { allStepIds, loadTicks, PHASES, progress, saveTicks, STORAGE_KEY } from './checklist';
 import { CAPACITIES, fmtN, RATED_OUTPUTS, sizeCell } from './sizing';
+import { trackRail } from './rail';
 import { BOM, PINS, wiringSvg } from './wiring';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -29,25 +30,7 @@ export function initHardware(opts: HardwareOptions): void {
   buildBom(opts);
   buildSizer(opts.peakN);
   buildChecklist();
-  trackSections();
-}
-
-/** Contents rail follows the section in view. */
-function trackSections(): void {
-  const links = [...document.querySelectorAll<HTMLAnchorElement>('.hw-index a')];
-  const seen = new Map<string, boolean>();
-  const io = new IntersectionObserver(
-    (entries) => {
-      for (const e of entries) seen.set(e.target.id, e.isIntersecting);
-      const first = links.find((a) => seen.get(a.hash.slice(1)));
-      if (!first) return;
-      for (const a of links) a.setAttribute('aria-current', String(a === first));
-      const rail = first.parentElement!;
-      if (rail.scrollWidth > rail.clientWidth) rail.scrollTo({ left: first.offsetLeft - rail.offsetLeft - 12, behavior: 'smooth' });
-    },
-    { rootMargin: '-160px 0px -55% 0px' },
-  );
-  document.querySelectorAll('.hw-sec').forEach((s) => io.observe(s));
+  trackRail(document.getElementById('hardware')!);
 }
 
 // ------------------------------------------------------------------ wiring

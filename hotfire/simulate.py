@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import protocol as proto
-from .ballistics import BurnResult, Motor, knsb_38mm_2grain, simulate_burn
+from .ballistics import P_ATM, BurnResult, Motor, knsb_38mm_2grain, simulate_burn
 from .interlock import Cmd, Config, Inputs, Interlock, State
 
 
@@ -156,15 +156,29 @@ class SimulatedStand:
     interlock_config: Config = field(default_factory=Config)
     seed: int = 7
     tick_ms: int = 1
+    #: Fire a given thrust curve ``(t_s, thrust_N)`` instead of the ballistics model,
+    #: e.g. a certified motor's published curve (see :mod:`hotfire.validation`).
+    curve: tuple[np.ndarray, np.ndarray] | None = None
+
+    def burn(self) -> BurnResult:
+        """The motor's true thrust history: the ballistics model, or ``curve``."""
+        if self.curve is None:
+            return simulate_burn(self.motor, dt=2e-4)
+        t, f = (np.asarray(a, dtype=float) for a in self.curve)
+        if t.ndim != 1 or t.shape != f.shape or len(t) < 2 or np.any(np.diff(t) <= 0):
+            raise ValueError("curve needs matching, strictly increasing time and thrust arrays")
+        zeros = np.zeros_like(t)
+        # Ambient chamber pressure: the case-heating model stays cold for a curve.
+        return BurnResult(t, np.full_like(t, P_ATM), f, zeros, zeros, zeros, self.motor, t[-1])
 
     def frames(self) -> Iterator[tuple[float, proto.Frame]]:
         """Yield ``(t_seconds, frame)`` in transmission order."""
-        burn = simulate_burn(self.motor, dt=2e-4)
+        burn = self.burn()
         yield from self._run(burn, Truth(burn))
 
     def run(self) -> tuple[bytes, Truth]:
         """Simulate the whole test; return the raw serial capture and the truth."""
-        burn = simulate_burn(self.motor, dt=2e-4)
+        burn = self.burn()
         truth = Truth(burn)
         wire = b"".join(proto.encode(f) for _, f in self._run(burn, truth))
         return wire, truth

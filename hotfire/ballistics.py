@@ -136,7 +136,16 @@ class Nozzle:
 
     throat_d: float  #: m
     exit_d: float  #: m
-    efficiency: float = 0.85  #: divergence, two-phase flow and friction losses
+    efficiency: float = 0.85  #: two-phase flow, friction and other losses
+    #: Conical divergence half-angle, degrees. 0 leaves divergence to ``efficiency``
+    #: (the demo motor lumps it in); otherwise thrust is also scaled by
+    #: λ = (1 + cos α) / 2 (Sutton eq. 3-34).
+    divergence_deg: float = 0.0
+
+    @property
+    def divergence_factor(self) -> float:
+        """Momentum lost to a conical exit, λ = (1 + cos α) / 2."""
+        return (1.0 + math.cos(math.radians(self.divergence_deg))) / 2.0
 
     @property
     def throat_area(self) -> float:
@@ -297,7 +306,7 @@ def simulate_burn(
         eff = 1.0
     else:
         cf = np.array([thrust_coefficient(p, pa, eps, prop.k) for p in p_arr])
-        eff = noz.efficiency
+        eff = noz.efficiency * noz.divergence_factor
     thrust = np.maximum(eff * cf * p_arr * at, 0.0)
     mdot = p_arr * at / c_star
     kn = np.array([grain.burn_area(xi) for xi in x_arr]) / at

@@ -427,9 +427,15 @@ tel.onReport(() => {
 
 // ------------------------------------------------------------------ views
 
-type View = 'console' | 'report' | 'hardware';
-const VIEWS: readonly View[] = ['console', 'report', 'hardware'];
-const VIEW_TITLE: Record<View, string> = { console: 'intro-title', report: 'rv-title', hardware: 'hw-title' };
+type View = 'console' | 'report' | 'hardware' | 'validation';
+const VIEWS: readonly View[] = ['console', 'report', 'hardware', 'validation'];
+const VIEW_TITLE: Record<View, string> = { console: 'intro-title', report: 'rv-title', hardware: 'hw-title', validation: 'va-title' };
+const VIEW_DOC_TITLE: Record<View, string> = {
+  console: 'Hotfire · static-fire console',
+  report: 'Post-fire report · Hotfire',
+  hardware: 'Build the stand · Hotfire',
+  validation: 'Validation · Hotfire',
+};
 let view: View = 'console';
 
 function showView(next: View, focus = false): void {
@@ -454,27 +460,30 @@ function showView(next: View, focus = false): void {
     else if (current) requestAnimationFrame(() => drawFigures($('sheet'), current!));
   }
   if (next === 'hardware') initHardware({ peakN: Math.max(...MOTOR.thrust_n), download });
-  document.title = next === 'console' ? 'Hotfire · static-fire console' : next === 'report' ? 'Post-fire report · Hotfire' : 'Build the stand · Hotfire';
+  if (next === 'validation') void import('./validation').then((m) => m.initValidation(import.meta.env.BASE_URL));
+  document.title = VIEW_DOC_TITLE[next];
   window.scrollTo({ top: 0 });
   if (focus) $(VIEW_TITLE[next]).focus({ preventScroll: true });
 }
 
-/** `#hardware` and its section anchors (`#hw-…`) belong to the Build view. */
+/** `#hardware` and its section anchors (`#hw-…`) belong to the Build view, `#va-…` to Validation. */
 function viewFor(hash: string): View {
   if (hash === '#report') return 'report';
   if (hash === '#hardware' || hash.startsWith('#hw-')) return 'hardware';
+  if (hash === '#validation' || hash.startsWith('#va-')) return 'validation';
   return 'console';
 }
 
 function route(): void {
   const hash = location.hash;
   const next = viewFor(hash);
-  if (next === view && hash.startsWith('#hw-')) {
+  const anchor = hash.startsWith('#hw-') || hash.startsWith('#va-');
+  if (next === view && anchor) {
     $(hash.slice(1))?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
     return;
   }
   showView(next, true);
-  if (hash.startsWith('#hw-')) requestAnimationFrame(() => $(hash.slice(1))?.scrollIntoView({ block: 'start' }));
+  if (anchor) requestAnimationFrame(() => $(hash.slice(1))?.scrollIntoView({ block: 'start' }));
 }
 window.addEventListener('hashchange', route);
 

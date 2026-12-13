@@ -441,6 +441,81 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _pct(x: float | None) -> str:
+    return "-" if x is None else f"{100.0 * x:+.2f}%"
+
+
+def cmd_validate(args: argparse.Namespace) -> int:
+    from . import validation as v
+
+    print()
+    print(f"  {accent('HOTFIRE')}  validation against published data")
+    print(f"  {dim('-' * 76)}")
+    print(f"  {bold('1  Certified motors fired through the simulated stand')}")
+    print(
+        "  "
+        + dim("published curve -> load cell + HX711 80 SPS -> wire -> decoder -> NFPA reduction")
+    )
+    print()
+    head = f"  {'motor':<30}{'cell':>6}{'measured':>10}{'impulse':>10}{'ΔI curve':>10}"
+    head += f"{'ΔI label':>10}{'ΔF label':>10}  "
+    print(dim(head + "result"))
+    checks = v.certified_checks() if not args.quick else v.certified_checks()[:3]
+    for c in checks:
+        name = f"{c.motor.maker.split()[0]} {c.motor.designation}"
+        verdict = accent("pass") if c.passed else bold("FAIL")
+        note = "  class edge" if not c.class_matches and c.on_class_edge else ""
+        print(
+            f"  {name:<30}{c.cell_kg:>4}kg{c.report.designation:>10}"
+            f"{c.report.total_impulse:>8.1f}Ns{_pct(c.impulse_error):>10}"
+            f"{_pct(c.label_impulse_error):>10}{_pct(c.average_error):>10}  {verdict}{dim(note)}"
+        )
+    passed = sum(c.passed for c in checks)
+    worst = v.worst([c.impulse_error for c in checks])
+    print()
+    print(f"  {passed} of {len(checks)} pass   worst impulse error {100 * worst:+.2f} %")
+    if args.quick:
+        print()
+        return 0 if passed == len(checks) else 1
+
+    sv = v.static_fire_validation()
+    print()
+    print(
+        f"  {bold('2  Ballistics model against measured static fires')}  {dim('MIT 4-grain BATES')}"
+    )
+    print(
+        "  "
+        + dim(
+            f"c* efficiency fitted to test 1 Isp: {sv.c_star_efficiency:.3f}; test 2 is predicted"
+        )
+    )
+    print()
+    print(
+        dim(f"  {'':<28}{'measured':>10}{'Hotfire':>10}{'error':>9}{'openMotor':>11}{'error':>9}")
+    )
+    fields = (
+        ("Average thrust, N", "average_thrust", "{:.0f}"),
+        ("Burn time, s", "burn_time", "{:.2f}"),
+        ("Specific impulse, s", "isp", "{:.1f}"),
+        ("Peak pressure, MPa", "peak_pressure", "{:.2f}"),
+    )
+    for p in sv.fitted:
+        tag = "fitted" if p.calibration else "predicted"
+        print(f"  {bold(p.fire.title)}  {dim(tag)}")
+        for label, key, fmt in fields:
+            meas = getattr(p.fire.measured, key)
+            om = getattr(p.fire.openmotor, key)
+            om_s = fmt.format(om) if om is not None else "-"
+            om_e = f"{100 * (om / meas - 1):+.1f}%" if om is not None else ""
+            print(
+                f"    {label:<26}{fmt.format(meas):>10}{fmt.format(getattr(p.model, key)):>10}"
+                f"{100 * p.error(key):>+8.1f}%{om_s:>11}{om_e:>9}"
+            )
+    print()
+    print(f"  {dim('Method, sources and limits: docs/validation.md')}\n")
+    return 0 if passed == len(checks) else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="hotfire",
@@ -503,6 +578,14 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"most curve points in the .eng (default {MAX_POINTS})",
     )
     sp.set_defaults(func=cmd_report)
+
+    sp = sub.add_parser(
+        "validate", help="check the stand and the model against published motor data"
+    )
+    sp.add_argument(
+        "--quick", action="store_true", help="three certified motors only, no ballistics runs"
+    )
+    sp.set_defaults(func=cmd_validate)
 
     def port_args(sp: argparse.ArgumentParser) -> None:
         sp.add_argument("--port", help="serial port (default: auto-detect the ESP32)")

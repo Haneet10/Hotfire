@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hotfire"
-version = "0.5.0"
+version = "1.0.0"
 description = "Rocket-motor test-stand DAQ: ESP32 firmware, serial ingest, burn analysis and a hardware-free simulator"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -29,6 +29,9 @@ Repository = "https://github.com/Haneet10/Hotfire"
 
 [tool.setuptools]
 packages = ["hotfire"]
+
+[tool.setuptools.package-data]
+hotfire = ["data/certified/*.eng", "data/certified/README.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

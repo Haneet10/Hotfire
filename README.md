@@ -27,6 +27,7 @@ way to qualify a home-built motor before it flies. Hotfire is the full chain:
 | **Analysis** | NFPA 1125 burn time, total impulse, class and designation (`H127`), Isp, ignition delay and noise floor. |
 | **Report** | `hotfire report` and the console's Report view: the ballistics model laid over the measured curve, a printable data sheet, and a RASP `.eng` thrust curve for OpenRocket and RockSim. |
 | **Hardware** | The console's Build view and [docs/hardware.md](docs/hardware.md): a schematic drawn for the project, bill of materials, load-cell mount, sizing and calibration, and a range-safety checklist. |
+| **Validation** | `hotfire validate` and the console's Validation view: eight certified motors measured through the stand within 0.1 % of their certified impulse, and the ballistics model against two real static fires ([docs/validation.md](docs/validation.md)). |
 
 ## Quick start
 
@@ -147,6 +148,32 @@ prints on its own. The same content, as Markdown, is in [docs/hardware.md](docs/
 its pin table is generated from the same data and a test checks it against the firmware's
 `pins.h`.
 
+### Validation
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/validation-dark.png">
+  <img alt="The console's Validation view: a Cesaroni K360's certified thrust curve with the stand's 80 SPS measurement over it, the certified and measured designations side by side, and a ledger of eight certified motors, each within 0.1 % of its certified impulse" src="assets/validation-light.png">
+</picture>
+
+Is a number from this stand worth trusting? `hotfire validate` (and the **Validation** tab)
+fires eight certified Cesaroni, AeroTech and AMW motors through the measurement chain, using
+their published thrust curves as the true thrust and a load cell sized for each. Every one
+comes back within 0.1 % of its certified curve's impulse and 0.6 % of the number on its
+label. A Cesaroni 1281K360 reads J367: it is certified 0.08 % above the K line, and the
+console says so rather than hiding it.
+
+The second half sets the ballistics model against two measured static fires of an MIT Rocket
+Team O-class motor (published with openMotor). Fitted to one firing, the model predicts the
+other, with a nozzle that doubles the chamber pressure, within about 11 %: as close as
+openMotor gets, and wrong in the same direction.
+
+```
+  Cesaroni K360                  100kg      J367  1279.3Ns    -0.07%    -0.13%    +1.96%  pass  class edge
+  Cesaroni K400                  100kg      K398  1593.8Ns    -0.04%    -0.20%    -0.40%  pass
+  ...
+  8 of 8 pass   worst impulse error -0.10 %
+```
+
 More commands:
 
 ```bash
@@ -157,21 +184,35 @@ hotfire serve                       # WebSocket bridge for the dashboard (--sim 
 hotfire motor --throat 5.5          # predict pressure and thrust for a different nozzle throat (mm)
 hotfire decode hotfire-sim.bin      # raw serial capture -> calibrated CSV (events kept as comments)
 hotfire analyze test.csv --prop-mass 153   # analyse any capture or CSV, with Isp from propellant mass
+hotfire validate                    # the stand and the model against published motor data
 ```
+
+The step-by-step guide, from the browser demo to calibrating and firing a real stand, is
+[docs/usage.md](docs/usage.md).
 
 The CSV has `t_s, thrust_N, temp_C, state, key, continuity, relay, raw`, so data
 from another stand works too: only `t_s` and `thrust_N` are required.
 
 ## Project status
 
-Built in daily parts; see [docs/roadmap.md](docs/roadmap.md). Done: the protocol,
-interlock, simulator, analysis and CLI; the ESP32 firmware (drivers, 1 kHz stand
-loop, flash calibration); live recording and calibration from the host; the WebSocket bridge and an interactive
-simulated stand; the live dashboard; the post-fire report with model comparison and RASP
-export; the hardware guide (schematic, parts, load-cell sizing and calibration, range-safety
-checklist). Next: validation against published thrust curves and a release.
+**1.0.0** ([release notes](CHANGELOG.md)). Built in daily parts; see
+[docs/roadmap.md](docs/roadmap.md): the protocol, interlock, simulator, analysis and CLI; the
+ESP32 firmware (drivers, 1 kHz stand loop, flash calibration); live recording and calibration
+from the host; the WebSocket bridge and an interactive simulated stand; the live console; the
+post-fire report with model comparison and RASP export; the hardware guide; and validation
+against certified motors and measured static fires.
 
 ## For engineers
+
+**Validation.** Certified `.eng` curves (RocketPy's copies of the makers' thrustcurve.org
+data) drive the simulated stand through `SimulatedStand(curve=...)`; each motor gets the
+smallest standard S-beam with 2× margin, at the HX711's ratiometric counts/N. Tolerances:
+impulse within 1 % of the curve and 1.5 % of the label, average thrust within 1 % of the
+curve, burn time within 2 %, class letter equal except within 1 % of a class edge. For the
+model, the MIT motors use openMotor's published propellant (a = 1.467·10⁻⁵ m/s/Paⁿ,
+n = 0.382), geometry and nozzle efficiency, plus the 15° divergence loss; the c* efficiency
+(0.981) is the only fitted number. Tables, sources and the discussion of the remaining
+error in [docs/validation.md](docs/validation.md).
 
 **Post-fire report.** The model is aligned on the 5 % rise and then nudged ±40 ms by least
 squares to absorb load-cell lag; the `.eng` curve is thinned with Ramer-Douglas-Peucker to
